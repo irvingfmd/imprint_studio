@@ -292,8 +292,17 @@ class QuoteService:
             created_by=user,
         )
 
-        # Transición de estado: QUOTED → APPROVED → PENDING_DEPOSIT
+        # Transición de estado según modalidad: FULL_PAYMENT → FULLY_PAID, DEPOSIT → PENDING_DEPOSIT
         from apps.production.services import OrderStatusTransitionService
+
+        next_status = (
+            OrderStatus.FULLY_PAID if payment_option == "FULL_PAYMENT" else OrderStatus.PENDING_DEPOSIT
+        )
+        next_notes = (
+            "Pago completo pendiente de confirmación."
+            if payment_option == "FULL_PAYMENT"
+            else "Esperando anticipo."
+        )
 
         OrderStatusTransitionService.transition(
             order=order,
@@ -303,9 +312,9 @@ class QuoteService:
         )
         OrderStatusTransitionService.transition(
             order=order,
-            new_status=OrderStatus.PENDING_DEPOSIT,
+            new_status=next_status,
             changed_by=user,
-            notes="Esperando anticipo.",
+            notes=next_notes,
         )
 
         return quote

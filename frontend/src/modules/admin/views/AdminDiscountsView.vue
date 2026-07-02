@@ -237,6 +237,7 @@ async function handleSave() {
 }
 
 async function handleDeactivate(id: string) {
+  if (!confirm('¿Eliminar este cupón? Esta acción no se puede deshacer.')) return
   try {
     await deleteDiscountCode(id)
     await loadCodes()

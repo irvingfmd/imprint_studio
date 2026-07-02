@@ -1,6 +1,6 @@
 // Servicios de pedidos para clientes
 import api from '@/services/api'
-import type { Order, OrderSummary, OrderEvent, ProductionHistoryEntry, PaginatedResponse } from '@/types'
+import type { Order, OrderFile, OrderSummary, OrderEvent, ProductionHistoryEntry, PaginatedResponse } from '@/types'
 
 export async function listOrders(): Promise<PaginatedResponse<OrderSummary>> {
   const { data } = await api.get('/orders/')
@@ -33,7 +33,7 @@ export async function assignShippingAddress(orderId: string, shippingAddressId: 
   await api.put(`/orders/${orderId}/shipping-address/`, { shipping_address_id: shippingAddressId })
 }
 
-export async function listOrderFiles(orderId: string): Promise<PaginatedResponse<any>> {
+export async function listOrderFiles(orderId: string): Promise<PaginatedResponse<OrderFile>> {
   const { data } = await api.get(`/orders/${orderId}/files/`)
   return data.data
 }

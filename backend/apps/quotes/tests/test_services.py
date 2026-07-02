@@ -507,13 +507,22 @@ class TestAcceptQuote:
         assert pago.amount == expected
 
     def test_pago_completo_aplica_descuento(self, customer, admin_user):
-        """Caso 22 + 27: FULL_PAYMENT aplica descuento del snapshot."""
+        """Caso 22 + 27: FULL_PAYMENT aplica descuento y transiciona a FULLY_PAID."""
         order, quote = self._setup(customer, admin_user)
         total_sin_descuento = quote.total_price
         QuoteService.accept_quote(quote=quote, payment_option="FULL_PAYMENT", user=customer)
         quote.refresh_from_db()
+        order.refresh_from_db()
         assert quote.discount_amount > Decimal("0.00")
         assert quote.total_price < total_sin_descuento
+        assert order.status == OrderStatus.FULLY_PAID
+
+    def test_deposito_transiciona_a_pending_deposit(self, customer, admin_user):
+        """Caso 22: DEPOSIT transiciona a PENDING_DEPOSIT."""
+        order, quote = self._setup(customer, admin_user)
+        QuoteService.accept_quote(quote=quote, payment_option="DEPOSIT", user=customer)
+        order.refresh_from_db()
+        assert order.status == OrderStatus.PENDING_DEPOSIT
 
     def test_lanza_error_si_no_es_pending(self, customer, admin_user):
         order = _make_order(customer, status=OrderStatus.QUOTED)

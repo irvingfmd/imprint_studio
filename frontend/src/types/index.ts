@@ -135,6 +135,14 @@ export interface ShippingAddress {
   references: string
 }
 
+export interface OrderFile {
+  id: string
+  file_type: 'STL' | 'OBJ' | 'THREE_MF' | 'IMAGE' | 'WEB_MODEL' | 'REFERENCE' | 'OTHER'
+  file_url: string
+  original_filename: string
+  created_at: string
+}
+
 export interface Shipment {
   id: string
   carrier_name: string

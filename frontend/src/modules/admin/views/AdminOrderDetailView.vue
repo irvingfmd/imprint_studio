@@ -441,7 +441,7 @@ import { listProductionHistory, listOrderFiles } from '@/modules/orders/services
 import { downloadQuotePDF } from '@/modules/quotes/services/quoteService'
 import { formatMXN, formatDate, formatDateTime, ORDER_STATUS_LABELS, PRIORITY_LABELS, REQUEST_TYPE_LABELS, DELIVERY_METHOD_LABELS } from '@/utils/formatters'
 import { useToast } from '@/composables/useToast'
-import type { Order, ProductionHistoryEntry, QuoteCalculation, Quote, Printer } from '@/types'
+import type { Order, OrderFile, ProductionHistoryEntry, QuoteCalculation, Quote, Printer } from '@/types'
 
 const route = useRoute()
 const router = useRouter()
@@ -450,7 +450,7 @@ const orderId = String(route.params.id)
 
 const order = ref<Order | null>(null)
 const history = ref<ProductionHistoryEntry[]>([])
-const files = ref<any[]>([])
+const files = ref<OrderFile[]>([])
 const loading = ref(true)
 const errorMessage = ref('')
 const selectedStatus = ref('')
@@ -478,9 +478,9 @@ const newNoteContent = ref('')
 const addingNote = ref(false)
 
 const activeQuote = computed((): Quote | null => order.value?.active_quote ?? null)
-const webModelFiles = computed(() => files.value.filter((f: any) => f.file_type === 'WEB_MODEL'))
+const webModelFiles = computed(() => files.value.filter(f => f.file_type === 'WEB_MODEL'))
 const stlFileUrl = computed(() => {
-  const stl = files.value.find((f: any) => f.file_type === 'STL' || f.original_filename?.toLowerCase().endsWith('.stl'))
+  const stl = files.value.find(f => f.file_type === 'STL' || f.original_filename?.toLowerCase().endsWith('.stl'))
   return stl?.file_url ?? null
 })
 

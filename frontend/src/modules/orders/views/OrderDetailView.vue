@@ -378,7 +378,7 @@ import { listOrderQuotes, acceptQuote, rejectQuote, downloadQuotePDF } from '@/m
 import { listOrderPayments, uploadPaymentProof } from '@/modules/payments/services/paymentService'
 import { formatMXN, formatDate, formatDateTime, ORDER_STATUS_LABELS, PRIORITY_LABELS, PAYMENT_TYPE_LABELS, REQUEST_TYPE_LABELS, DELIVERY_METHOD_LABELS } from '@/utils/formatters'
 import { useToast } from '@/composables/useToast'
-import type { Order, Quote, Payment, ProductionHistoryEntry } from '@/types'
+import type { Order, OrderFile, Quote, Payment, ProductionHistoryEntry } from '@/types'
 
 const route = useRoute()
 const router = useRouter()
@@ -389,9 +389,9 @@ const order = ref<Order | null>(null)
 const activeQuote = ref<Quote | null>(null)
 const payments = ref<Payment[]>([])
 const history = ref<ProductionHistoryEntry[]>([])
-const files = ref<any[]>([])
+const files = ref<OrderFile[]>([])
 const stlFileUrl = computed(() => {
-  const stl = files.value.find((f: any) => f.file_type === 'STL' || f.original_filename?.toLowerCase().endsWith('.stl'))
+  const stl = files.value.find(f => f.file_type === 'STL' || f.original_filename?.toLowerCase().endsWith('.stl'))
   return stl?.file_url ?? null
 })
 const loading = ref(true)

@@ -251,7 +251,7 @@ class TestAcceptQuoteView:
         assert quote.quote_status == QuoteStatus.ACCEPTED
 
     def test_acepta_cotizacion_con_pago_completo(self, auth_client, customer, admin_user):
-        """Caso 22: cliente acepta con FULL_PAYMENT."""
+        """Caso 22: cliente acepta con FULL_PAYMENT — status debe quedar en FULLY_PAID."""
         _make_config()
         order, quote = _setup_quoted_order(customer, admin_user)
         resp = auth_client.put(
@@ -260,6 +260,8 @@ class TestAcceptQuoteView:
             format="json",
         )
         assert resp.status_code == 200
+        order.refresh_from_db()
+        assert order.status == OrderStatus.FULLY_PAID
 
     def test_opcion_invalida_devuelve_400(self, auth_client, customer, admin_user):
         order = _make_order(customer, status=OrderStatus.QUOTED)

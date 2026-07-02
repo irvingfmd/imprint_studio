@@ -36,7 +36,7 @@ class ValidateDiscountCodeView(APIView):
         try:
             discount = services.DiscountService.validate_code(
                 code=serializer.validated_data["code"],
-                order_total=Decimal("999999"),
+                order_total=serializer.validated_data["order_total"],
             )
         except ValueError as e:
             return error_response(str(e), status_code=status.HTTP_400_BAD_REQUEST)

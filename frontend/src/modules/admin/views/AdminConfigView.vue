@@ -310,6 +310,7 @@ async function handleCreateHoliday() {
 }
 
 async function handleDeleteHoliday(id: string) {
+  if (!confirm('¿Eliminar este día festivo?')) return
   try {
     await deleteHoliday(id)
     holidays.value = holidays.value.filter(h => h.id !== id)
