@@ -299,8 +299,11 @@ Entorno: `backend/venv/` — ejecutar con `.\venv\Scripts\python -m pytest` desd
 | payments | ✅ | ✅ | ✅ | ✅ | ✅ |
 | production | ✅ | ✅ | ✅ | ✅ | ✅ |
 | shipping | ✅ | ✅ | ✅ | ✅ | ✅ |
+| loyalty | — | — | ✅ | — | ✅ |
+| reviews | — | — | ✅ | — | ✅ |
+| materials | — | — | ✅ | — | ✅ |
 
-Total: 591 tests — todos pasando ✅
+Total: 678 tests — todos pasando ✅
 
 | Archivo | Tests |
 |---|---|
@@ -339,8 +342,28 @@ Pendiente de evaluación (no bloqueante):
 - En dev: arrancar con `runserver` (el scheduler se inicia en el proceso hijo, `RUN_MAIN=true`)
 - En producción: `SCHEDULER_AUTOSTART=true` en el entorno de gunicorn
 
+### Auditoría de calidad ✅ (completo — 2026-07-03)
+
+Bugs corregidos y mejoras aplicadas:
+
+| Severidad | Hallazgo | Fix |
+|---|---|---|
+| 🔴 Crítico | FULL_PAYMENT siempre transitaba a PENDING_DEPOSIT | `quotes/services.py`: condicional FULLY_PAID vs PENDING_DEPOSIT |
+| 🔴 Crítico | ValidateDiscountCodeView ignoraba min_order_amount | `loyalty/serializers.py`: campo `order_total` requerido |
+| 🟠 Media | OrderReviewView solo aceptaba GET (POST daba 405) | `reviews/views.py`: unificar GET+POST en un endpoint |
+| 🟠 Media | `success_response(data=None)` omitía clave `data` | `core/responses.py`: siempre incluir `data` en payload |
+| 🟡 Baja | `except Exception` en snapshot de cotización | `quotes/views.py`: `except ObjectDoesNotExist` |
+| 🟡 Baja | `min_value=0` en DecimalField causaba warning DRF | `loyalty/serializers.py`: `min_value=Decimal("0")` |
+| 🟡 Baja | PWA sin íconos — no instalable | `frontend/public/icons/icon-192.png` y `icon-512.png` |
+| 🟡 Baja | SW sin SPA fallback offline | `frontend/public/sw.js`: cachear index.html + `navigate` fallback |
+| 🟡 Baja | HelloWorld.vue sin uso | Eliminado |
+| 🟡 Baja | Tipos `any[]` en vistas de archivos | Interfaz `OrderFile` en `types/index.ts` |
+| 🟡 Baja | Acciones destructivas sin confirmación (frontend) | `confirm()` en eliminar cupones y festivos |
+
+Tests nuevos: loyalty (33), reviews (24), materials (30) — total 678 pasando ✅
+
 ### Siguiente paso inmediato
-Despliegue — ver `docs/deployment/09-deployment.md`
+Despliegue — ver `docs/deployment/09-deployment.md` y `docs/deployment/10-vps-setup-guide.md`
 
 ---
 
