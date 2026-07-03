@@ -5,6 +5,7 @@ Vistas para la app quotes.
 import os
 from decimal import Decimal
 
+from django.core.exceptions import ObjectDoesNotExist
 from django.http import HttpResponse
 from rest_framework import status
 from rest_framework.permissions import AllowAny, IsAuthenticated
@@ -149,7 +150,7 @@ class QuoteSnapshotView(APIView):
             return error_response("Quote not found", status_code=status.HTTP_404_NOT_FOUND)
         try:
             snapshot = quote.snapshot
-        except Exception:
+        except ObjectDoesNotExist:
             return error_response("Snapshot not found", status_code=status.HTTP_404_NOT_FOUND)
         serializer = QuoteSnapshotSerializer(snapshot)
         return success_response(data=serializer.data, message="Snapshot retrieved")

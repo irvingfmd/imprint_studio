@@ -1,5 +1,5 @@
 const CACHE_NAME = 'imprint-v1'
-const STATIC_ASSETS = ['/', '/manifest.json']
+const STATIC_ASSETS = ['/', '/index.html', '/manifest.json']
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -25,6 +25,14 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname.startsWith('/api/')) {
     event.respondWith(
       fetch(request).catch(() => caches.match(request))
+    )
+    return
+  }
+
+  // Navegación SPA: responde con index.html cuando offline
+  if (request.mode === 'navigate') {
+    event.respondWith(
+      fetch(request).catch(() => caches.match('/index.html'))
     )
     return
   }

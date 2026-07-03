@@ -2,6 +2,8 @@
 Serializers para la app loyalty.
 """
 
+from decimal import Decimal
+
 from rest_framework import serializers
 
 from .models import DiscountCode, DiscountRedemption, DiscountType
@@ -28,9 +30,9 @@ class DiscountCodeSerializer(serializers.ModelSerializer):
 class CreateDiscountCodeSerializer(serializers.Serializer):
     code = serializers.CharField(max_length=50)
     discount_type = serializers.ChoiceField(choices=DiscountType.choices)
-    discount_value = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=0)
+    discount_value = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=Decimal("0"))
     min_order_amount = serializers.DecimalField(
-        max_digits=10, decimal_places=2, min_value=0, default=0
+        max_digits=10, decimal_places=2, min_value=Decimal("0"), default=0
     )
     max_uses = serializers.IntegerField(min_value=1, required=False, allow_null=True, default=None)
     valid_from = serializers.DateTimeField()
@@ -43,7 +45,7 @@ class CreateDiscountCodeSerializer(serializers.Serializer):
 
 class ValidateDiscountCodeSerializer(serializers.Serializer):
     code = serializers.CharField(max_length=50)
-    order_total = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=0)
+    order_total = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=Decimal("0"))
 
 
 class DiscountRedemptionSerializer(serializers.ModelSerializer):
