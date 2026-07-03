@@ -24,10 +24,8 @@ def success_response(
     payload = {
         "success": True,
         "message": message,
+        "data": data,
     }
-
-    if data is not None:
-        payload["data"] = data
 
     return Response(payload, status=status_code)
 

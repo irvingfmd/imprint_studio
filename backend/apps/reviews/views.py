@@ -18,7 +18,7 @@ from .serializers import CreateReviewSerializer, ReviewSerializer
 
 
 class OrderReviewView(APIView):
-    """GET la reseña de un pedido. Dueño del pedido o admin."""
+    """GET obtiene la reseña de un pedido; POST crea una reseña. Dueño o admin."""
 
     permission_classes = [IsAuthenticated]
 
@@ -35,12 +35,6 @@ class OrderReviewView(APIView):
 
         serializer = ReviewSerializer(review)
         return success_response(data=serializer.data, message="Review retrieved")
-
-
-class CreateReviewView(APIView):
-    """POST crea una reseña para un pedido entregado. Solo el dueño."""
-
-    permission_classes = [IsAuthenticated]
 
     def post(self, request, order_id):
         serializer = CreateReviewSerializer(data=request.data)
@@ -69,6 +63,10 @@ class CreateReviewView(APIView):
             data=ReviewSerializer(review).data,
             message="Review created",
         )
+
+
+class CreateReviewView(OrderReviewView):
+    """Alias de compatibilidad — usar OrderReviewView."""
 
 
 class AdminReviewListView(APIView):

@@ -1,0 +1,62 @@
+"""Tests de servicios para la app reviews."""
+
+import pytest
+
+from apps.orders.models import Order, OrderStatus, RequestType
+from apps.reviews.models import Review
+from apps.reviews.services import ReviewService
+
+
+def _make_order(customer, status=OrderStatus.DELIVERED) -> Order:
+    return Order.objects.create(
+        customer=customer,
+        title="Pedido test",
+        request_type=RequestType.REFERENCE,
+        status=status,
+        quantity=1,
+    )
+
+
+@pytest.mark.django_db
+class TestCreateReview:
+    def test_crea_review_para_pedido_entregado(self, customer):
+        order = _make_order(customer)
+        review = ReviewService.create_review(order=order, customer=customer, rating=5)
+        assert review.id is not None
+        assert review.rating == 5
+        assert review.order_id == order.id
+
+    def test_rating_y_comment(self, customer):
+        order = _make_order(customer)
+        review = ReviewService.create_review(order=order, customer=customer, rating=3, comment="Bien")
+        assert review.comment == "Bien"
+
+    def test_comment_vacio_por_defecto(self, customer):
+        order = _make_order(customer)
+        review = ReviewService.create_review(order=order, customer=customer, rating=4)
+        assert review.comment == ""
+
+    def test_no_permite_review_si_no_es_delivered(self, customer):
+        for status in [
+            OrderStatus.RECEIVED, OrderStatus.PENDING_DEPOSIT,
+            OrderStatus.PRINTING, OrderStatus.READY,
+        ]:
+            order = _make_order(customer, status=status)
+            with pytest.raises(ValueError, match="entregados"):
+                ReviewService.create_review(order=order, customer=customer, rating=5)
+
+    def test_no_permite_review_de_otro_cliente(self, customer, admin_user):
+        order = _make_order(customer)
+        with pytest.raises(ValueError, match="dueño"):
+            ReviewService.create_review(order=order, customer=admin_user, rating=5)
+
+    def test_no_permite_segunda_review(self, customer):
+        order = _make_order(customer)
+        ReviewService.create_review(order=order, customer=customer, rating=5)
+        with pytest.raises(ValueError, match="ya tiene"):
+            ReviewService.create_review(order=order, customer=customer, rating=4)
+
+    def test_review_queda_guardada_en_bd(self, customer):
+        order = _make_order(customer)
+        ReviewService.create_review(order=order, customer=customer, rating=2)
+        assert Review.objects.filter(order=order).count() == 1
