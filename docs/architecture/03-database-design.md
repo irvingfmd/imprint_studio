@@ -1129,6 +1129,7 @@ Los datos deben provenir del laminado realizado en Bambu Studio.
 | post_processing_cost | DECIMAL(10,2) | No       |
 | packaging_cost       | DECIMAL(10,2) | No       |
 | risk_cost            | DECIMAL(10,2) | No       |
+| depreciation_cost    | DECIMAL(10,2) | No       |
 | shipping_cost        | DECIMAL(10,2) | No       |
 | subtotal             | DECIMAL(10,2) | No       |
 | profit_amount        | DECIMAL(10,2) | No       |
@@ -1206,6 +1207,8 @@ No tienen `updated_at` por diseño.
 | tax_percentage                   | DECIMAL(5,2) | No       |
 | printer_name                     | VARCHAR(255) | Sí       |
 | printer_power_watts              | INTEGER      | Sí       |
+| printer_purchase_cost            | DECIMAL(10,2)| Sí       |
+| printer_estimated_lifetime_hours | INTEGER      | Sí       |
 | created_at                       | TIMESTAMP    | No       |
 
 ---
@@ -1608,26 +1611,30 @@ Se usa para calcular el costo energético real de cada cotización basándose en
 
 ## Campos
 
-| Campo           | Tipo         | Nullable |
-| --------------- | ------------ | -------- |
-| id              | UUID         | No       |
-| name            | VARCHAR(100) | No       |
-| brand           | VARCHAR(100) | No       |
-| power_watts     | INTEGER      | No       |
-| max_power_watts | INTEGER      | Sí       |
-| is_active       | BOOLEAN      | No       |
-| created_at      | TIMESTAMP    | No       |
-| updated_at      | TIMESTAMP    | No       |
+| Campo                    | Tipo         | Nullable |
+| ------------------------ | ------------ | -------- |
+| id                       | UUID         | No       |
+| name                     | VARCHAR(100) | No       |
+| brand                    | VARCHAR(100) | No       |
+| power_watts              | INTEGER      | No       |
+| max_power_watts          | INTEGER      | Sí       |
+| purchase_cost            | DECIMAL(10,2)| Sí       |
+| estimated_lifetime_hours | INTEGER      | Sí       |
+| is_active                | BOOLEAN      | No       |
+| created_at               | TIMESTAMP    | No       |
+| updated_at               | TIMESTAMP    | No       |
 
 ---
 
 ## Descripción de Campos
 
-| Campo           | Descripción |
-| --------------- | ----------- |
-| power_watts     | Consumo promedio en operación normal (watts) |
-| max_power_watts | Potencia máxima técnica de pico (watts) — referencia, no se usa en cálculos |
-| is_active       | Si está disponible para seleccionar en nuevas cotizaciones |
+| Campo                    | Descripción |
+| ------------------------ | ----------- |
+| power_watts              | Consumo promedio en operación normal (watts) |
+| max_power_watts          | Potencia máxima técnica de pico (watts) — referencia, no se usa en cálculos |
+| purchase_cost            | Costo de compra de la impresora — para calcular depreciación. Opcional |
+| estimated_lifetime_hours | Vida útil estimada en horas de impresión — para calcular depreciación. Opcional |
+| is_active                | Si está disponible para seleccionar en nuevas cotizaciones |
 
 ---
 
@@ -1636,6 +1643,11 @@ Se usa para calcular el costo energético real de cada cotización basándose en
 El campo `power_watts` es el que se usa en el cálculo de costo energético.
 
 Si no se selecciona impresora al cotizar, `energy_cost = 0`.
+
+`purchase_cost` y `estimated_lifetime_hours` son opcionales — si ambos están
+capturados, se usan para calcular `depreciation_cost` (ver
+`docs/business/05-cost-calculator.md`); si falta cualquiera de los dos,
+`depreciation_cost = 0` y la cotización no se bloquea.
 
 Las impresoras inactivas no aparecen en el selector del panel admin.
 

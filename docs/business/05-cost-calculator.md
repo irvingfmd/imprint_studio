@@ -122,7 +122,10 @@ El administrador puede consultar la tarifa de referencia por código postal desd
 
 ## labor_cost_per_hour
 
-Costo de mano de obra por hora de impresión.
+Tarifa por hora **por defecto** que se precarga al capturar mano de obra manual
+en una cotización. Ya no participa directamente en la fórmula — ver sección
+"Labor Cost" y "Mano de Obra Manual (labor_entries)" más abajo. El admin puede
+sobreescribir la tarifa por cotización o por trabajador extra.
 
 Unidad:
 
@@ -170,7 +173,12 @@ porcentaje
 
 ## profit_margin_percentage
 
-Margen de ganancia.
+Margen de ganancia. Valor **por defecto** — se precarga al cotizar, pero el
+admin puede sobreescribirlo por cotización individual (ver
+"Override de Margen por Cotización" más abajo) sin alterar este default
+global. Rango permitido: `0.00` a `999.99` (sin piso ni techo de negocio
+impuesto — un admin puede cotizar con 0% de ganancia o con 500%, según el
+caso).
 
 Unidad:
 
@@ -353,12 +361,62 @@ El costo energético depende de la impresora seleccionada al cotizar.
 
 # Labor Cost
 
+La mano de obra ya **no** se deriva de `print_time_hours` — ese campo solo
+alimenta `energy_cost` (tiempo que la impresora está corriendo). `labor_cost`
+representa tiempo humano real: preparar, quitar soportes, empacar, atender al
+cliente, etc.
+
+Cada cotización captura una o más líneas de mano de obra manual
+(`labor_entries`): "mi tiempo" repartido en categorías configurables
+(Post-procesado, Empaque, Soporte al cliente, ...) más, opcionalmente,
+trabajadores extra con su propio nombre y tarifa. Ver sección
+"Mano de Obra Manual (labor_entries)".
+
 ```python
-labor_cost = (
-    print_time_hours
-    * labor_cost_per_hour
+labor_cost = sum(
+    (entry.minutes / Decimal("60")) * entry.hourly_rate
+    for entry in labor_entries
 )
 ```
+
+Si no se captura ninguna línea de mano de obra, `labor_cost = 0.00` (aplica al
+cotizador público, que no tiene forma de estimar tiempo humano desde un STL).
+
+---
+
+# Mano de Obra Manual (labor_entries)
+
+## Categorías (`LaborTaskType`)
+
+Catálogo editable por el admin (`GET/POST /api/v1/admin/labor-task-types/`,
+`GET/PUT/DELETE /api/v1/admin/labor-task-types/{id}/`). Cada categoría tiene
+`name`, `display_order`, `is_active`. Valores iniciales:
+
+```text
+Post-procesado
+Empaque
+Soporte al cliente
+```
+
+---
+
+## Líneas de una cotización (`QuoteLaborEntry`)
+
+Cada línea que se envía en `labor_entries` al calcular o crear una cotización
+tiene:
+
+```text
+task_type_id   (UUID, opcional — null si es un trabajador extra sin categoría)
+worker_name    (opcional — vacío significa "mi tiempo", quien cotiza)
+hourly_rate    (MXN por hora)
+minutes        (minutos dedicados)
+```
+
+El costo de cada línea se calcula y se congela al crear la cotización
+(`cost = (minutes / 60) × hourly_rate`) — no se recalcula después aunque
+cambien tarifas o categorías. Si se borra una categoría (`LaborTaskType`), las
+líneas ya creadas conservan su `worker_name`/`hourly_rate`/`cost` histórico,
+solo pierden la referencia a la categoría (`task_type = null`).
 
 ---
 
@@ -394,6 +452,28 @@ risk_cost = (
 
 ---
 
+# Depreciation Cost
+
+Desgaste de la impresora seleccionada, prorrateado por las horas que esta
+pieza la ocupó. Se captura por impresora en el catálogo (`Printer.purchase_cost`,
+`Printer.estimated_lifetime_hours`) — ambos opcionales. Una impresora sin estos
+dos datos capturados no aporta costo de depreciación (`$0.00`), no bloquea la
+cotización.
+
+```python
+if printer and printer.purchase_cost and printer.estimated_lifetime_hours:
+    depreciation_cost = (
+        printer.purchase_cost / Decimal(printer.estimated_lifetime_hours)
+    ) * print_time_hours
+else:
+    depreciation_cost = Decimal("0.00")
+```
+
+No participa en `risk_cost` — el riesgo de fallos es sobre material y energía
+desperdiciados en una impresión fallida, no sobre el desgaste del equipo.
+
+---
+
 # Base Cost
 
 ```python
@@ -404,6 +484,7 @@ base_cost = (
     + post_processing_cost
     + packaging_cost
     + risk_cost
+    + depreciation_cost
 )
 ```
 
@@ -461,13 +542,33 @@ subtotal = (
 # Profit Amount
 
 ```python
+effective_margin = (
+    profit_margin_percentage_override
+    if profit_margin_percentage_override is not None
+    else profit_margin_percentage  # default de BusinessConfig
+)
+
 profit_amount = (
     subtotal
     * (
-        profit_margin_percentage / Decimal("100")
+        effective_margin / Decimal("100")
     )
 )
 ```
+
+---
+
+# Override de Margen por Cotización
+
+El admin puede enviar `profit_margin_percentage` en el request de
+`/calculator/calculate/` o `/orders/{order_id}/quote/` para usar un margen
+distinto al configurado en `business_config`, válido solo para esa
+cotización — el default global no cambia. Si no se envía, se usa el de
+`business_config` (comportamiento igual al anterior).
+
+El margen efectivamente usado (override o default) se guarda en
+`quote_snapshots.profit_margin_percentage` — el snapshot siempre refleja lo
+que realmente se cobró, no el default vigente al momento de consultar.
 
 ---
 
@@ -553,7 +654,7 @@ def calculate_quote_price(
     print_time_hours: Decimal,
     material_cost_per_kg: Decimal,
     electricity_rate_kwh: Decimal,
-    labor_cost_per_hour: Decimal,
+    labor_entries: list[dict],
     post_processing_cost_per_gram: Decimal,
     packaging_cost: Decimal,
     failure_percentage: Decimal,
@@ -566,6 +667,9 @@ def calculate_quote_price(
     full_payment_selected: bool,
     tax_percentage: Decimal,
     printer_power_watts: int | None = None,
+    printer_purchase_cost: Decimal | None = None,
+    printer_estimated_lifetime_hours: int | None = None,
+    profit_margin_percentage_override: Decimal | None = None,
 ) -> dict:
     """
     Calcula el precio final de una cotización usando
@@ -585,10 +689,22 @@ def calculate_quote_price(
     else:
         energy_cost = Decimal("0.00")
 
-    labor_cost = (
-        print_time_hours
-        * labor_cost_per_hour
-    )
+    # Depreciación de la impresora seleccionada, prorrateada por las horas
+    # que esta pieza la ocupó. $0 si la impresora no tiene ambos datos
+    # capturados en su catálogo (compra opcional al registrar la impresora).
+    if printer_purchase_cost and printer_estimated_lifetime_hours:
+        depreciation_cost = (
+            printer_purchase_cost / Decimal(printer_estimated_lifetime_hours)
+        ) * print_time_hours
+    else:
+        depreciation_cost = Decimal("0.00")
+
+    # Mano de obra manual: cada entry = {hourly_rate, minutes, ...}.
+    # print_time_hours NO participa aquí — solo alimenta energy_cost y depreciation_cost.
+    labor_cost = sum(
+        (entry["minutes"] / Decimal("60")) * entry["hourly_rate"]
+        for entry in labor_entries
+    ) if labor_entries else Decimal("0.00")
 
     post_processing_cost = (
         weight_grams
@@ -609,6 +725,7 @@ def calculate_quote_price(
         + post_processing_cost
         + packaging_cost
         + risk_cost
+        + depreciation_cost
     )
 
     if priority == "NORMAL":
@@ -630,10 +747,18 @@ def calculate_quote_price(
         + shipping_cost
     )
 
+    # Override opcional: válido solo para esta cotización, no cambia el
+    # default guardado en business_config.
+    effective_margin = (
+        profit_margin_percentage_override
+        if profit_margin_percentage_override is not None
+        else profit_margin_percentage
+    )
+
     profit_amount = (
         subtotal
         * (
-            profit_margin_percentage / Decimal("100")
+            effective_margin / Decimal("100")
         )
     )
 
@@ -677,6 +802,7 @@ def calculate_quote_price(
         ),
         "packaging_cost": round_money(packaging_cost),
         "risk_cost": round_money(risk_cost),
+        "depreciation_cost": round_money(depreciation_cost),
         "base_cost": round_money(base_cost),
         "priority_multiplier": priority_multiplier,
         "priority_cost": round_money(priority_cost),
@@ -686,6 +812,7 @@ def calculate_quote_price(
         "discount_amount": round_money(discount_amount),
         "tax_amount": round_money(tax_amount),
         "total_price": round_money(total_price),
+        "profit_margin_percentage_used": effective_margin,
     }
 
 
@@ -765,6 +892,8 @@ packaging_cost
 
 risk_cost
 
+depreciation_cost
+
 shipping_cost
 
 subtotal
@@ -777,6 +906,16 @@ tax_amount
 
 total_price
 ```
+
+---
+
+## Líneas de mano de obra
+
+Además de `quotes`, cada línea de `labor_entries` enviada al crear la
+cotización se guarda en `quote_labor_entries` (una fila por línea — ver
+"Mano de Obra Manual (labor_entries)"). `quotes.labor_cost` es la suma ya
+calculada; `quote_labor_entries` es el detalle auditable de cómo se llegó a
+ese total.
 
 ---
 
@@ -818,6 +957,10 @@ tax_percentage
 printer_name        (nombre de la impresora al cotizar, o NULL)
 
 printer_power_watts (watts de la impresora al cotizar, o NULL)
+
+printer_purchase_cost           (costo de compra de la impresora al cotizar, o NULL)
+
+printer_estimated_lifetime_hours (vida útil estimada en horas al cotizar, o NULL)
 ```
 
 ---
@@ -856,9 +999,27 @@ POST /api/v1/admin/calculator/calculate/
   "shipping_cost": 120.00,
   "printer_id": "uuid-de-la-impresora-o-null",
   "full_payment_selected": false,
-  "include_post_processing": true
+  "include_post_processing": true,
+  "labor_entries": [
+    {
+      "task_type_id": "uuid-de-la-categoria-o-null",
+      "worker_name": "",
+      "hourly_rate": 15.00,
+      "minutes": 750.00
+    }
+  ],
+  "profit_margin_percentage": 30.00
 }
 ```
+
+`labor_entries` es opcional (default `[]` → `labor_cost = 0.00`).
+`worker_name` vacío significa "mi tiempo" (quien cotiza); con nombre es un
+trabajador extra. Se puede repetir una línea por cada categoría con minutos
+capturados, más una por cada trabajador extra agregado.
+
+`profit_margin_percentage` es opcional (rango `0.00`–`999.99`). Si se omite,
+se usa el default de `business_config`. Si se envía, reemplaza el default
+solo para esta cotización — ver "Override de Margen por Cotización".
 
 ---
 
@@ -872,6 +1033,7 @@ POST /api/v1/admin/calculator/calculate/
   "post_processing_cost": 12.50,
   "packaging_cost": 2.00,
   "risk_cost": 1.25,
+  "depreciation_cost": 0.00,
   "base_cost": 215.75,
   "priority_multiplier": 1.00,
   "priority_cost": 215.75,
@@ -902,9 +1064,17 @@ POST /api/v1/admin/orders/{order_id}/quote/
   "print_time_hours": 12.50,
   "shipping_cost": 120.00,
   "printer_id": "uuid-de-la-impresora-o-null",
-  "include_post_processing": true
+  "include_post_processing": true,
+  "labor_entries": [
+    { "task_type_id": "uuid-de-la-categoria-o-null", "worker_name": "", "hourly_rate": 15.00, "minutes": 750.00 }
+  ],
+  "profit_margin_percentage": 30.00
 }
 ```
+
+Al crear la cotización, cada línea de `labor_entries` se guarda además como
+una fila en `quote_labor_entries` (ver "Mano de Obra Manual"). El margen
+efectivo (override o default) se guarda en `quote_snapshots.profit_margin_percentage`.
 
 ---
 
@@ -933,7 +1103,7 @@ electricity_rate_kwh = 1.50
 
 printer_power_watts = 200  (o NULL si no se seleccionó impresora)
 
-labor_cost_per_hour = 15.00
+labor_entries = [{ hourly_rate: 15.00, minutes: 750.00 }]  (750 min = 12.5h, solo para reproducir el ejemplo)
 
 post_processing_cost_per_gram = 0.05
 
@@ -966,6 +1136,8 @@ post_processing_cost = 12.50
 packaging_cost = 2.00
 
 risk_cost = 1.25
+
+depreciation_cost = 0.00  (impresora sin purchase_cost/estimated_lifetime_hours capturados)
 
 base_cost = 215.75
 
@@ -1035,6 +1207,19 @@ Debe ser mayor o igual a:
 ```text
 0
 ```
+
+---
+
+## labor_entries
+
+`hourly_rate` y `minutes` deben ser mayores o iguales a:
+
+```text
+0
+```
+
+`labor_entries` en sí es opcional — una lista vacía es válida y da
+`labor_cost = 0.00`.
 
 ---
 
@@ -1108,6 +1293,13 @@ Se deben probar al menos:
 * Cálculo con tiempo inválido.
 * Redondeo correcto.
 * Uso correcto de `Decimal`.
+* Cálculo sin `labor_entries` → `labor_cost = 0.00`.
+* Cálculo con varias líneas de `labor_entries` (mano de obra propia + trabajador extra).
+* `print_time_hours` no afecta `labor_cost` (solo `energy_cost`).
+* Sin `profit_margin_percentage` en el request, se usa el default de `business_config`.
+* Con `profit_margin_percentage` en el request, reemplaza el default solo para esa cotización.
+* `profit_margin_percentage` acepta 0% y 500% sin error de validación.
+* El margen efectivo (override o default) queda guardado en `quote_snapshots`.
 
 ---
 

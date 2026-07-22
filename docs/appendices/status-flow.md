@@ -223,6 +223,7 @@ Puede cambiar a:
 ```text
 APPROVED
 CANCELLED
+RECEIVED    ← automático si la cotización vigente se rechaza o expira
 ```
 
 ---
@@ -398,7 +399,7 @@ Regla: nunca marcar como DELIVERED si payment_status no es FULLY_PAID.
 | ---------------- | ------------------------------------------------- |
 | RECEIVED         | QUOTED, CANCELLED                                 |
 | PENDING_ANALYSIS | QUOTED, CANCELLED                                 |
-| QUOTED           | APPROVED, CANCELLED                               |
+| QUOTED           | APPROVED, CANCELLED, RECEIVED*                    |
 | APPROVED         | PENDING_DEPOSIT, FULLY_PAID, CANCELLED            |
 | PENDING_DEPOSIT  | DEPOSIT_PAID, CANCELLED                           |
 | DEPOSIT_PAID     | PRINTING                                          |
@@ -411,6 +412,7 @@ Regla: nunca marcar como DELIVERED si payment_status no es FULLY_PAID.
 | CANCELLED        | — (estado final)                                  |
 
 *READY → DELIVERED solo es válido si payment_status = FULLY_PAID.
+*QUOTED → RECEIVED solo ocurre automáticamente al rechazar/expirar la cotización vigente (nunca es una transición manual desde el admin).
 
 ---
 

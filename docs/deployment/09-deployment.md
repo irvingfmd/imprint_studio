@@ -112,7 +112,7 @@ Backend (Django)
 | Backend       | Django 5              |
 | API           | Django REST Framework |
 | Base de Datos | PostgreSQL            |
-| Archivos      | Cloudinary            |
+| Archivos      | Disco local del VPS (`backend/media/`, respaldado — ver Paso 13 de la guía VPS). Cloudinary está disponible como mejora futura (paquete ya instalado, sin conectar) |
 | Email         | Brevo                 |
 | Autenticación | JWT                   |
 | OTP           | WhatsApp Business     |
@@ -301,7 +301,12 @@ OBJ
 
 # Regla
 
-Nunca almacenar archivos dentro del servidor.
+Hoy los archivos sí se guardan en `backend/media/` dentro del VPS
+(`DEFAULT_FILE_STORAGE` sigue siendo el local de Django — `CLOUDINARY_STORAGE`
+en `settings.py` está declarado pero nunca conectado). Por eso el respaldo
+diario del Paso 13 incluye esa carpeta. Si en el futuro se conecta
+Cloudinary de verdad, esta regla vuelve a aplicar y el respaldo de `media/`
+deja de ser necesario.
 
 ---
 
@@ -510,7 +515,11 @@ Diaria
 
 # Archivos
 
-Cloudinary mantiene redundancia.
+Se guardan localmente en `backend/media/` (comprobantes de pago, STL,
+imágenes). El script de backup del Paso 13 (`docs/deployment/10-vps-setup-guide.md`)
+los incluye junto con la base de datos. Cloudinary (paquete ya instalado en
+`requirements.txt`) queda como mejora futura si se necesita redundancia
+fuera del VPS o servir archivos vía CDN — hoy no está conectado.
 
 ---
 
@@ -715,8 +724,25 @@ Lint
 
 Tests
 
+Security scan (pip-audit, npm audit, gitleaks)
+
 Build
 ```
+
+---
+
+# Pipeline Implementado
+
+`.github/workflows/ci.yml` + `.github/workflows/deploy.yml`
+
+* `backend-lint`: ruff check + ruff format --check
+* `backend-test`: django check, makemigrations --check, pytest con cobertura (mínimo 70%)
+* `frontend`: tsc --noEmit + vite build, sube el artefacto `frontend-dist`
+* `security`: pip-audit sobre requirements.txt, npm audit (solo dependencias de producción, nivel high), gitleaks sobre todo el historial
+* `ci-gate`: falla si cualquiera de los jobs anteriores falla — es la única condición que dispara `deploy.yml`
+* `deploy.yml` solo corre en `workflow_run` de CI sobre `main` con conclusion `success`; si CI falla, `notify-failure` deja constancia y no hay deploy
+
+Regla: ningún push a `main` llega a producción si lint, tests, migraciones, build o el escaneo de seguridad fallan.
 
 ---
 
@@ -736,6 +762,8 @@ python manage.py check
 python manage.py makemigrations
 
 python manage.py migrate
+
+python manage.py createcachetable  # solo la primera vez — tabla de cache para los throttles
 ```
 
 ---
@@ -879,7 +907,8 @@ Restaurar desde backup.
 
 ## Archivos
 
-Restaurar desde Cloudinary.
+Restaurar el `.tar.gz` de `media_*` más reciente (mismo backup diario que
+la base de datos, ver Paso 13 de la guía VPS) sobre `backend/media/`.
 
 ---
 

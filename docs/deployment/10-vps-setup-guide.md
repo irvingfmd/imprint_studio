@@ -14,9 +14,11 @@ Antes de empezar necesitas:
 
 * Un VPS con Ubuntu 22.04+ (Hetzner recomendado: 2 vCPU, 4 GB RAM, 40 GB SSD)
 * Un dominio apuntando a Cloudflare
-* Cuenta de Cloudinary (archivos)
 * Cuenta de Brevo (emails)
 * Repositorio en GitHub con el código de Imprint Studio
+* Opcional: cuenta de Cloudinary — los archivos ya funcionan en disco local
+  del VPS con respaldo (Paso 13), Cloudinary solo aplica si más adelante
+  decides usarlo en vez de eso
 
 ---
 
@@ -194,10 +196,18 @@ cd /opt/imprint-studio/backend
 source venv/bin/activate
 
 python manage.py migrate --noinput
+python manage.py createcachetable
 python manage.py collectstatic --noinput
 python manage.py seed_initial_data
 python manage.py createsuperuser
 ```
+
+`createcachetable` crea la tabla del cache (respaldado por PostgreSQL, no Redis)
+que usan los throttles de OTP/registro/cotizador público — con `--workers 3`
+en Gunicorn, cada worker tiene su propia memoria, así que sin esta tabla
+compartida el límite de intentos se podría saltar rotando entre workers. Solo
+hace falta correrlo una vez (no es una migración normal, no se repite en
+despliegues futuros salvo que se borre la tabla).
 
 ## Verificar
 
@@ -348,6 +358,16 @@ server {
         add_header Cache-Control "public, immutable";
     }
 
+    # ── Archivos subidos (comprobantes de pago, STL, imágenes) ──
+    # NUNCA agregar un location público para /media/ — expondría comprobantes
+    # de pago de cualquier cliente a quien tenga la URL. El backend valida
+    # dueño/admin y emite un enlace firmado de corta duración que redirige
+    # aquí vía X-Accel-Redirect (ver backend/core/media_access.py).
+    location /protected-media/ {
+        internal;
+        alias /opt/imprint-studio/backend/media/;
+    }
+
     # Seguridad
     add_header X-Content-Type-Options "nosniff" always;
     add_header X-Frame-Options "DENY" always;
@@ -450,6 +470,7 @@ sudo nano /opt/imprint-studio/backup.sh
 ```bash
 #!/bin/bash
 BACKUP_DIR="/opt/imprint-studio/backups"
+MEDIA_DIR="/opt/imprint-studio/backend/media"
 TIMESTAMP=$(date +%Y%m%d_%H%M%S)
 
 mkdir -p "$BACKUP_DIR"
@@ -457,9 +478,23 @@ mkdir -p "$BACKUP_DIR"
 pg_dump -U imprint_user -h localhost imprint_studio \
   | gzip > "$BACKUP_DIR/db_${TIMESTAMP}.sql.gz"
 
+# Comprobantes de pago y archivos STL/imágenes subidos por clientes — se
+# guardan localmente en este VPS (ver nota sobre almacenamiento más abajo),
+# así que también necesitan respaldo. Sin esto, un disco perdido borra para
+# siempre los comprobantes de pago y los modelos 3D de los clientes.
+tar -czf "$BACKUP_DIR/media_${TIMESTAMP}.tar.gz" -C "$(dirname "$MEDIA_DIR")" "$(basename "$MEDIA_DIR")"
+
 # Retener solo 30 días
 find "$BACKUP_DIR" -name "db_*.sql.gz" -mtime +30 -delete
+find "$BACKUP_DIR" -name "media_*.tar.gz" -mtime +30 -delete
 ```
+
+> **Importante:** este script deja los respaldos en el mismo disco del VPS —
+> protege contra "borré algo por error", pero no contra "el VPS entero se
+> perdió". Para eso hace falta copiar `$BACKUP_DIR` a otro lugar (otro
+> servidor, un bucket S3/B2, o incluso descargarlo periódicamente a tu
+> computadora) — no incluido aquí porque depende de qué servicio de
+> almacenamiento externo prefieras.
 
 ```bash
 sudo chmod +x /opt/imprint-studio/backup.sh

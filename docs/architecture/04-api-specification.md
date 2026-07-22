@@ -759,6 +759,7 @@ Requerida.
   "post_processing_cost": 12.50,
   "packaging_cost": 2.00,
   "risk_cost": 2.15,
+  "depreciation_cost": 0.00,
   "shipping_cost": 120.00,
   "subtotal": 345.60,
   "profit_amount": 103.68,
@@ -2550,6 +2551,8 @@ active_only=true   (default: false — devuelve todas)
       "brand": "Bambu Lab",
       "power_watts": 200,
       "max_power_watts": 350,
+      "purchase_cost": 12000.00,
+      "estimated_lifetime_hours": 5000,
       "is_active": true
     }
   ]
@@ -2576,6 +2579,8 @@ POST /api/v1/admin/printers/
   "brand": "Bambu Lab",
   "power_watts": 200,
   "max_power_watts": 350,
+  "purchase_cost": 12000.00,
+  "estimated_lifetime_hours": 5000,
   "is_active": true
 }
 ```
@@ -2594,6 +2599,8 @@ POST /api/v1/admin/printers/
     "brand": "Bambu Lab",
     "power_watts": 200,
     "max_power_watts": 350,
+    "purchase_cost": 12000.00,
+    "estimated_lifetime_hours": 5000,
     "is_active": true
   }
 }
@@ -2629,6 +2636,8 @@ PUT /api/v1/admin/printers/{printer_id}/
   "brand": "Bambu Lab",
   "power_watts": 200,
   "max_power_watts": 350,
+  "purchase_cost": 12000.00,
+  "estimated_lifetime_hours": 5000,
   "is_active": true
 }
 ```
@@ -2739,6 +2748,7 @@ Si se envía `false`, `post_processing_cost = 0`. Default: `true`.
   "post_processing_cost": 12.50,
   "packaging_cost": 2.00,
   "risk_cost": 0.69,
+  "depreciation_cost": 0.00,
   "base_cost": 209.54,
   "priority_multiplier": 1.00,
   "priority_cost": 209.54,
