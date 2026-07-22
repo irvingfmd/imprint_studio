@@ -82,7 +82,7 @@ class TestValidTransitions:
 
     def test_deposit_paid_to_printing(self, customer, admin_user):
         """Caso 43: PRINTING."""
-        order = _make_order(customer, status=OrderStatus.DEPOSIT_PAID)
+        order = _make_order(customer, status=OrderStatus.DEPOSIT_PAID, payment_status=OrderPaymentStatus.DEPOSIT_PAID)
         OrderStatusTransitionService.transition(order, OrderStatus.PRINTING, admin_user)
         order.refresh_from_db()
         assert order.status == OrderStatus.PRINTING
@@ -149,7 +149,7 @@ class TestValidTransitions:
 class TestTransitionAuditRecords:
     def test_creates_production_history(self, customer, admin_user):
         """Caso 47: registro en production_history."""
-        order = _make_order(customer, status=OrderStatus.DEPOSIT_PAID)
+        order = _make_order(customer, status=OrderStatus.DEPOSIT_PAID, payment_status=OrderPaymentStatus.DEPOSIT_PAID)
         OrderStatusTransitionService.transition(order, OrderStatus.PRINTING, admin_user)
         history = ProductionHistory.objects.filter(order=order, new_status=OrderStatus.PRINTING)
         assert history.exists()

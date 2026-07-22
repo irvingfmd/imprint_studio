@@ -10,7 +10,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 
 from apps.orders.selectors import get_order_by_id
-from core.permissions import IsAdmin
+from core.permissions import IsAdmin, is_owner_or_admin
 from core.responses import error_response, success_response
 
 from . import selectors, services
@@ -34,7 +34,7 @@ class ProductionHistoryListView(APIView):
         order = get_order_by_id(str(order_id))
         if not order:
             return error_response("Order not found", status_code=status.HTTP_404_NOT_FOUND)
-        if order.customer_id != request.user.id and not request.user.is_admin:
+        if not is_owner_or_admin(request, order):
             return error_response("Permission denied", status_code=status.HTTP_403_FORBIDDEN)
         history = selectors.get_production_history_for_order(str(order_id))
         serializer = ProductionHistorySerializer(history, many=True)
@@ -53,7 +53,7 @@ class OrderEventListView(APIView):
         order = get_order_by_id(str(order_id))
         if not order:
             return error_response("Order not found", status_code=status.HTTP_404_NOT_FOUND)
-        if order.customer_id != request.user.id and not request.user.is_admin:
+        if not is_owner_or_admin(request, order):
             return error_response("Permission denied", status_code=status.HTTP_403_FORBIDDEN)
         events = selectors.get_events_for_order(str(order_id))
         serializer = OrderEventSerializer(events, many=True)
@@ -72,7 +72,7 @@ class OrderEventDetailView(APIView):
         order = get_order_by_id(str(order_id))
         if not order:
             return error_response("Order not found", status_code=status.HTTP_404_NOT_FOUND)
-        if order.customer_id != request.user.id and not request.user.is_admin:
+        if not is_owner_or_admin(request, order):
             return error_response("Permission denied", status_code=status.HTTP_403_FORBIDDEN)
         event = selectors.get_event_by_id(str(event_id), str(order_id))
         if not event:

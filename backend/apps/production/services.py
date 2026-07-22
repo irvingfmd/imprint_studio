@@ -24,7 +24,10 @@ from .models import ProductionHistory
 VALID_TRANSITIONS: dict[str, list[str]] = {
     OrderStatus.RECEIVED: [OrderStatus.QUOTED, OrderStatus.CANCELLED],
     OrderStatus.PENDING_ANALYSIS: [OrderStatus.QUOTED, OrderStatus.CANCELLED],
-    OrderStatus.QUOTED: [OrderStatus.APPROVED, OrderStatus.CANCELLED],
+    # QUOTED → RECEIVED: cuando la cotización vigente se rechaza o expira, el
+    # pedido regresa a la bandeja de análisis para poder cotizarse de nuevo
+    # (QuoteService.reject_quote/expire_quote hacen esta transición).
+    OrderStatus.QUOTED: [OrderStatus.APPROVED, OrderStatus.CANCELLED, OrderStatus.RECEIVED],
     OrderStatus.APPROVED: [OrderStatus.PENDING_DEPOSIT, OrderStatus.FULLY_PAID, OrderStatus.CANCELLED],
     OrderStatus.PENDING_DEPOSIT: [OrderStatus.DEPOSIT_PAID, OrderStatus.CANCELLED],
     OrderStatus.DEPOSIT_PAID: [OrderStatus.PRINTING],
@@ -55,6 +58,12 @@ class OrderStatusTransitionService:
         Realiza una transición de estado válida.
         Valida la transición, actualiza el pedido, y genera registros de auditoría.
         """
+        # Se vuelve a leer el pedido con bloqueo de fila: dos cambios de
+        # estado simultáneos sobre el mismo pedido no deben poder validar
+        # ambos contra el mismo current_status y crear historiales
+        # contradictorios.
+        order = Order.objects.select_for_update().get(pk=order.pk)
+
         current_status = order.status
         allowed = VALID_TRANSITIONS.get(current_status, [])
 
@@ -65,6 +74,13 @@ class OrderStatusTransitionService:
         if new_status == OrderStatus.DELIVERED:
             if order.payment_status != OrderPaymentStatus.FULLY_PAID:
                 raise ValueError("No se puede marcar como DELIVERED: el pedido no está completamente pagado.")
+
+        # DEPOSIT_PAID/FULLY_PAID → PRINTING solo si el pago realmente está
+        # confirmado — antes solo se validaba para DELIVERED, así que un
+        # pedido podía "empezar a imprimirse" con el anticipo pendiente.
+        if new_status == OrderStatus.PRINTING:
+            if order.payment_status not in (OrderPaymentStatus.DEPOSIT_PAID, OrderPaymentStatus.FULLY_PAID):
+                raise ValueError("No se puede pasar a PRINTING: el pago no está confirmado.")
 
         previous_status = order.status
         order.status = new_status
@@ -116,6 +132,7 @@ class OrderStatusTransitionService:
         Solo permitido desde: RECEIVED, PENDING_ANALYSIS, QUOTED, APPROVED, PENDING_DEPOSIT.
         Fuente oficial: docs/appendices/status-flow.md — sección Cancelaciones.
         """
+        order = Order.objects.select_for_update().get(pk=order.pk)
         if order.status not in CANCELLABLE_STATUSES:
             raise ValueError(f"No se puede cancelar un pedido en estado {order.status}.")
 
@@ -143,7 +160,7 @@ class OrderStatusTransitionService:
             created_by=cancelled_by,
         )
 
-        NotificationService.notify_order_cancelled(order)
+        transaction.on_commit(lambda: NotificationService.notify_order_cancelled(order))
 
         return order
 
@@ -155,6 +172,7 @@ class OrderStatusTransitionService:
         Revierte el pedido al estado anterior (según ProductionHistory).
         Solo admin. No permite revertir DELIVERED ni CANCELLED.
         """
+        order = Order.objects.select_for_update().get(pk=order.pk)
         NON_REVERTIBLE = {OrderStatus.DELIVERED, OrderStatus.CANCELLED}
         if order.status in NON_REVERTIBLE:
             raise ValueError(f"No se puede revertir un pedido en estado {order.status}.")
@@ -207,13 +225,13 @@ class OrderStatusTransitionService:
 def _send_status_notification(order: Order, new_status: str) -> None:
     """Envía notificación al cliente según el nuevo estado del pedido."""
     if new_status == OrderStatus.PRINTING:
-        NotificationService.notify_order_in_production(order)
+        transaction.on_commit(lambda: NotificationService.notify_order_in_production(order))
     elif new_status == OrderStatus.READY:
         from apps.orders.models import OrderPaymentStatus
 
         if order.payment_status == OrderPaymentStatus.DEPOSIT_PAID:
-            NotificationService.notify_balance_pending(order)
+            transaction.on_commit(lambda: NotificationService.notify_balance_pending(order))
         else:
-            NotificationService.notify_order_ready(order)
+            transaction.on_commit(lambda: NotificationService.notify_order_ready(order))
     elif new_status == OrderStatus.DELIVERED:
-        NotificationService.notify_order_delivered(order)
+        transaction.on_commit(lambda: NotificationService.notify_order_delivered(order))
