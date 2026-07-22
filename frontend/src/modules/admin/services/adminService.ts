@@ -2,7 +2,8 @@
 import api from '@/services/api'
 import type {
   Order, AdminOrderSummary, AdminUser, Payment, BusinessConfig,
-  PaymentInstructions, DashboardMetrics, PaginatedResponse, Printer, Material,
+  PaymentInstructions, DashboardMetrics, PaginatedResponse, Printer, Material, MaterialColor,
+  LaborTaskType, LaborEntryInput,
 } from '@/types'
 
 // --- Dashboard ---
@@ -78,6 +79,8 @@ export async function createQuote(orderId: string, payload: {
   shipping_cost: string
   printer_id?: string | null
   include_post_processing?: boolean
+  labor_entries?: LaborEntryInput[]
+  profit_margin_percentage?: string
 }): Promise<{ quote_id: string; total_price: string }> {
   const { data } = await api.post(`/admin/orders/${orderId}/quote/`, payload)
   return data.data
@@ -95,6 +98,8 @@ export async function calculateQuote(payload: {
   full_payment_selected: boolean
   printer_id?: string | null
   include_post_processing?: boolean
+  labor_entries?: LaborEntryInput[]
+  profit_margin_percentage?: string
 }): Promise<any> {
   const { data } = await api.post('/admin/calculator/calculate/', payload)
   return data.data
@@ -271,6 +276,27 @@ export async function deletePrinter(printerId: string): Promise<void> {
   await api.delete(`/admin/printers/${printerId}/`)
 }
 
+// --- Categorías de mano de obra ---
+
+export async function listLaborTaskTypes(activeOnly = false): Promise<LaborTaskType[]> {
+  const { data } = await api.get('/admin/labor-task-types/', { params: activeOnly ? { active_only: 'true' } : {} })
+  return data.data.results
+}
+
+export async function createLaborTaskType(payload: { name: string; display_order?: number; is_active?: boolean }): Promise<LaborTaskType> {
+  const { data } = await api.post('/admin/labor-task-types/', payload)
+  return data.data
+}
+
+export async function updateLaborTaskType(taskTypeId: string, payload: { name?: string; display_order?: number; is_active?: boolean }): Promise<LaborTaskType> {
+  const { data } = await api.put(`/admin/labor-task-types/${taskTypeId}/`, payload)
+  return data.data
+}
+
+export async function deleteLaborTaskType(taskTypeId: string): Promise<void> {
+  await api.delete(`/admin/labor-task-types/${taskTypeId}/`)
+}
+
 // --- Tarifas CFE ---
 
 export interface CfeRateLookup {
@@ -287,10 +313,10 @@ export async function lookupElectricityRate(postalCode: string): Promise<CfeRate
 
 // --- Materiales ---
 
-export async function listMaterials(params?: { active_only?: boolean; low_stock?: boolean }): Promise<PaginatedResponse<Material>> {
+export async function listMaterials(params?: { active_only?: boolean; in_stock_only?: boolean }): Promise<PaginatedResponse<Material>> {
   const queryParams: Record<string, string> = {}
   if (params?.active_only) queryParams.active_only = 'true'
-  if (params?.low_stock) queryParams.low_stock = 'true'
+  if (params?.in_stock_only) queryParams.in_stock_only = 'true'
   const { data } = await api.get('/admin/materials/', { params: queryParams })
   return data.data
 }
@@ -299,10 +325,9 @@ export async function createMaterial(payload: {
   name: string
   material_type: string
   brand?: string
-  available_colors?: string[]
+  available_colors?: MaterialColor[]
   price_per_kg: string
-  stock_grams?: string
-  min_stock_grams?: string
+  in_stock?: boolean
   is_active?: boolean
 }): Promise<Material> {
   const { data } = await api.post('/admin/materials/', payload)
@@ -313,10 +338,9 @@ export async function updateMaterial(materialId: string, payload: {
   name: string
   material_type: string
   brand?: string
-  available_colors?: string[]
+  available_colors?: MaterialColor[]
   price_per_kg: string
-  stock_grams?: string
-  min_stock_grams?: string
+  in_stock?: boolean
   is_active?: boolean
 }): Promise<Material> {
   const { data } = await api.put(`/admin/materials/${materialId}/`, payload)
@@ -327,8 +351,13 @@ export async function deleteMaterial(materialId: string): Promise<void> {
   await api.delete(`/admin/materials/${materialId}/`)
 }
 
-export async function adjustStock(materialId: string, grams: string, operation: 'add' | 'deduct'): Promise<{ stock_grams: string }> {
-  const { data } = await api.post(`/admin/materials/${materialId}/stock/`, { grams, operation })
+export async function setMaterialStock(materialId: string, inStock: boolean): Promise<Material> {
+  const { data } = await api.patch(`/admin/materials/${materialId}/stock/`, { in_stock: inStock })
+  return data.data
+}
+
+export async function setMaterialColorStock(materialId: string, name: string, inStock: boolean): Promise<Material> {
+  const { data } = await api.patch(`/admin/materials/${materialId}/colors/`, { name, in_stock: inStock })
   return data.data
 }
 

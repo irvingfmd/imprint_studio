@@ -3,11 +3,11 @@
     <div class="flex items-center justify-between mb-6">
       <div>
         <h1 class="text-xl font-semibold text-white">Pagos</h1>
-        <p class="text-gray-400 text-sm mt-0.5">Confirmación y gestión de pagos</p>
+        <p class="text-line text-sm mt-0.5">Confirmación y gestión de pagos</p>
       </div>
       <button
         @click="handleExportCSV"
-        class="px-4 py-2 rounded-lg bg-gray-700 text-gray-200 text-sm font-medium hover:bg-gray-600 transition-colors"
+        class="px-4 py-2 rounded-lg bg-line/10 text-white text-sm font-medium hover:bg-line/20 transition-colors"
       >
         Exportar CSV
       </button>
@@ -21,8 +21,8 @@
         :class="[
           'px-3 py-1.5 rounded-lg text-xs font-medium transition-colors',
           activeFilter === opt.value
-            ? 'bg-blue-600 text-white'
-            : 'bg-gray-800 text-gray-400 hover:text-gray-200 border border-gray-700',
+            ? 'bg-brand text-accent-ink'
+            : 'bg-surface text-line hover:text-white border border-line/20',
         ]"
         @click="setFilter(opt.value)"
       >
@@ -31,12 +31,12 @@
     </div>
 
     <div v-if="loading" class="space-y-3">
-      <div v-for="i in 5" :key="i" class="h-20 bg-gray-800 rounded-xl animate-pulse" />
+      <div v-for="i in 5" :key="i" class="h-20 bg-surface rounded-xl animate-pulse" />
     </div>
 
     <div v-else-if="payments.length === 0" class="text-center py-16">
-      <div class="text-4xl mb-3">💳</div>
-      <p class="text-gray-400">No hay pagos con este filtro</p>
+      <IconCreditCard class="w-10 h-10 mx-auto mb-3 text-line/40" />
+      <p class="text-line">No hay pagos con este filtro</p>
     </div>
 
     <div v-else class="space-y-3">
@@ -44,30 +44,30 @@
         <div class="flex items-start justify-between gap-4">
           <div>
             <div class="flex items-center gap-2 mb-1">
-              <span class="text-gray-100 font-medium text-sm">{{ PAYMENT_TYPE_LABELS[payment.payment_type] }}</span>
+              <span class="text-white font-medium text-sm">{{ PAYMENT_TYPE_LABELS[payment.payment_type] }}</span>
               <StatusBadge :status="payment.payment_status" type="payment" />
             </div>
             <p class="text-2xl font-semibold text-white">{{ formatMXN(payment.amount) }}</p>
-            <p class="text-gray-500 text-xs mt-1">{{ formatDateTime(payment.created_at) }}</p>
-            <p v-if="payment.notes" class="text-gray-400 text-xs mt-1">{{ payment.notes }}</p>
+            <p class="text-line/70 text-xs mt-1">{{ formatDateTime(payment.created_at) }}</p>
+            <p v-if="payment.notes" class="text-line text-xs mt-1">{{ payment.notes }}</p>
           </div>
           <div v-if="payment.payment_status === 'PENDING'" class="flex flex-col gap-2">
-            <AppButton size="sm" :loading="confirming === payment.id" @click="handleConfirm(payment.id)">
-              ✓ Confirmar
+            <AppButton size="sm" class="gap-1" :loading="confirming === payment.id" @click="handleConfirm(payment.id)">
+              <IconCheck class="w-4 h-4" /> Confirmar
             </AppButton>
-            <AppButton size="sm" variant="danger" :loading="rejecting === payment.id" @click="openRejectModal(payment.id)">
-              ✕ Rechazar
+            <AppButton size="sm" variant="danger" class="gap-1" :loading="rejecting === payment.id" @click="openRejectModal(payment.id)">
+              <IconXMark class="w-4 h-4" /> Rechazar
             </AppButton>
           </div>
         </div>
-        <p v-if="payment.proof_file_url" class="mt-2 text-xs text-blue-400">
+        <p v-if="payment.proof_file_url" class="mt-2 text-xs text-brand">
           <a :href="payment.proof_file_url" target="_blank">Ver comprobante →</a>
         </p>
       </AppCard>
     </div>
 
     <!-- Paginación -->
-    <div v-if="totalPages > 1" class="flex items-center justify-between mt-4 text-sm text-gray-400">
+    <div v-if="totalPages > 1" class="flex items-center justify-between mt-4 text-sm text-line">
       <AppButton size="sm" variant="ghost" :disabled="currentPage <= 1" @click="goToPage(currentPage - 1)">
         ← Anterior
       </AppButton>
@@ -88,7 +88,7 @@
       aria-labelledby="reject-payment-modal-title"
       @keydown.esc="showRejectModal = false"
     >
-      <div class="bg-gray-800 rounded-2xl border border-gray-700 p-6 w-full max-w-sm">
+      <div class="bg-surface rounded-2xl border border-line/20 p-6 w-full max-w-sm">
         <h3 id="reject-payment-modal-title" class="text-lg font-semibold text-white mb-3">Rechazar pago</h3>
         <AppInput v-model="rejectReason" label="Motivo" placeholder="¿Por qué se rechaza?" />
         <div class="flex gap-2 mt-4">
@@ -107,9 +107,11 @@ import AppButton from '@/components/ui/AppButton.vue'
 import AppInput from '@/components/ui/AppInput.vue'
 import AppAlert from '@/components/ui/AppAlert.vue'
 import StatusBadge from '@/components/ui/StatusBadge.vue'
+import { IconCreditCard, IconCheck, IconXMark } from '@/components/ui/icons'
 import { listAdminPayments, confirmPayment, rejectPayment, exportPaymentsCSV } from '../services/adminService'
 import { formatMXN, formatDateTime, PAYMENT_TYPE_LABELS } from '@/utils/formatters'
 import { useToast } from '@/composables/useToast'
+import { extractErrorMessage } from '@/utils/errors'
 import type { Payment } from '@/types'
 
 const toast = useToast()
@@ -163,13 +165,14 @@ async function goToPage(page: number) {
 }
 
 async function handleConfirm(paymentId: string) {
+  if (confirming.value) return
   confirming.value = paymentId
   try {
     await confirmPayment(paymentId)
     toast.show('Pago confirmado correctamente.')
     await loadPayments(currentPage.value)
   } catch (err: any) {
-    errorMessage.value = err.response?.data?.message ?? 'Error al confirmar'
+    errorMessage.value = extractErrorMessage(err, 'Error al confirmar')
   } finally {
     confirming.value = null
   }
@@ -190,7 +193,7 @@ async function handleReject() {
     toast.show('Pago rechazado.', 'info')
     await loadPayments(currentPage.value)
   } catch (err: any) {
-    errorMessage.value = err.response?.data?.message ?? 'Error al rechazar'
+    errorMessage.value = extractErrorMessage(err, 'Error al rechazar')
   } finally {
     rejecting.value = null
   }

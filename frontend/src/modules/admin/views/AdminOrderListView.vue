@@ -3,16 +3,16 @@
     <div class="flex items-center justify-between mb-6">
       <div>
         <h1 class="text-xl font-semibold text-white">Pedidos</h1>
-        <p class="text-gray-400 text-sm mt-0.5">Gestión de todos los pedidos</p>
+        <p class="text-line text-sm mt-0.5">Gestión de todos los pedidos</p>
       </div>
       <div class="flex gap-2">
         <button
           @click="handleExportCSV"
-          class="px-4 py-2 rounded-lg bg-gray-700 text-gray-200 text-sm font-medium hover:bg-gray-600 transition-colors"
+          class="px-4 py-2 rounded-lg bg-line/10 text-white text-sm font-medium hover:bg-line/20 transition-colors"
         >
           Exportar CSV
         </button>
-        <RouterLink to="/admin/orders/new" class="px-4 py-2 rounded-lg bg-blue-600 text-white text-sm font-medium hover:bg-blue-500 transition-colors">
+        <RouterLink to="/admin/orders/new" class="px-4 py-2 rounded-lg bg-brand text-accent-ink text-sm font-medium hover:bg-brand/90 transition-colors">
           + Nuevo pedido
         </RouterLink>
       </div>
@@ -26,8 +26,8 @@
         :class="[
           'px-3 py-1.5 rounded-lg text-xs font-medium transition-colors',
           activeFilter === opt.value
-            ? 'bg-blue-600 text-white'
-            : 'bg-gray-800 text-gray-400 hover:text-gray-200 border border-gray-700',
+            ? 'bg-brand text-accent-ink'
+            : 'bg-surface text-line hover:text-white border border-line/20',
         ]"
         @click="setFilter(opt.value)"
       >
@@ -36,12 +36,12 @@
     </div>
 
     <div v-if="loading" class="space-y-3">
-      <div v-for="i in 5" :key="i" class="h-16 bg-gray-800 rounded-xl animate-pulse" />
+      <div v-for="i in 5" :key="i" class="h-16 bg-surface rounded-xl animate-pulse" />
     </div>
 
     <div v-else-if="orders.length === 0" class="text-center py-16">
-      <div class="text-4xl mb-3">📭</div>
-      <p class="text-gray-400">No hay pedidos con este filtro</p>
+      <IconArchiveBox class="w-10 h-10 mx-auto mb-3 text-line/40" />
+      <p class="text-line">No hay pedidos con este filtro</p>
     </div>
 
     <div v-else class="space-y-2">
@@ -49,14 +49,14 @@
         v-for="order in orders"
         :key="order.id"
         :to="`/admin/orders/${order.id}`"
-        class="flex items-center gap-4 bg-gray-800 border border-gray-700 rounded-xl px-4 py-3 hover:border-gray-600 transition-colors group"
+        class="flex items-center gap-4 bg-surface border border-line/20 rounded-xl px-4 py-3 hover:border-line/30 transition-colors group"
       >
         <div class="flex-1 min-w-0">
-          <p class="text-gray-100 text-sm font-medium group-hover:text-white truncate">{{ order.title }}</p>
+          <p class="text-white text-sm font-medium group-hover:text-brand truncate">{{ order.title }}</p>
           <div class="flex items-center gap-2 mt-0.5">
-            <p class="text-gray-500 text-xs">{{ formatDateTime(order.created_at) }}</p>
-            <span v-if="order.customer_phone" class="text-gray-600 text-xs">·</span>
-            <p v-if="order.customer_phone" class="text-gray-500 text-xs font-mono">{{ order.customer_phone }}</p>
+            <p class="text-line/70 text-xs">{{ formatDateTime(order.created_at) }}</p>
+            <span v-if="order.customer_phone" class="text-line/70 text-xs">·</span>
+            <p v-if="order.customer_phone" class="text-line/70 text-xs font-mono">{{ order.customer_phone }}</p>
           </div>
         </div>
         <div class="flex items-center gap-2 shrink-0">
@@ -64,7 +64,7 @@
             {{ PRIORITY_LABELS[order.priority] }}
           </span>
           <StatusBadge :status="order.status" />
-          <svg class="w-4 h-4 text-gray-600 group-hover:text-gray-400 transition-colors" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <svg class="w-4 h-4 text-line/70 group-hover:text-line transition-colors" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
           </svg>
         </div>
@@ -72,7 +72,7 @@
     </div>
 
     <!-- Paginación -->
-    <div v-if="totalPages > 1" class="flex items-center justify-between mt-4 text-sm text-gray-400">
+    <div v-if="totalPages > 1" class="flex items-center justify-between mt-4 text-sm text-line">
       <AppButton size="sm" variant="ghost" :disabled="currentPage <= 1" @click="goToPage(currentPage - 1)">
         ← Anterior
       </AppButton>
@@ -92,6 +92,7 @@ import { RouterLink, useRoute, useRouter } from 'vue-router'
 import AppAlert from '@/components/ui/AppAlert.vue'
 import AppButton from '@/components/ui/AppButton.vue'
 import StatusBadge from '@/components/ui/StatusBadge.vue'
+import { IconArchiveBox } from '@/components/ui/icons'
 import { listAdminOrders, exportOrdersCSV } from '../services/adminService'
 import { formatDateTime, PRIORITY_LABELS } from '@/utils/formatters'
 import type { AdminOrderSummary } from '@/types'
@@ -120,10 +121,10 @@ const statusFilters = [
 
 function priorityClass(priority: string) {
   return {
-    NORMAL: 'bg-gray-700 text-gray-300',
-    URGENT: 'bg-orange-900/50 text-orange-300',
-    EXPRESS: 'bg-red-900/50 text-red-300',
-  }[priority] ?? 'bg-gray-700 text-gray-300'
+    NORMAL: 'bg-line/10 text-line',
+    URGENT: 'bg-amber-900/40 text-amber-300',
+    EXPRESS: 'bg-red-900/40 text-red-300',
+  }[priority] ?? 'bg-line/10 text-line'
 }
 
 function setFilter(value: string) {

@@ -3,17 +3,17 @@
     <div class="flex items-center justify-between mb-6">
       <div>
         <h1 class="text-xl font-semibold text-white">Impresoras</h1>
-        <p class="text-gray-400 text-sm mt-0.5">Catálogo de impresoras 3D disponibles</p>
+        <p class="text-line text-sm mt-0.5">Catálogo de impresoras 3D disponibles</p>
       </div>
       <AppButton size="sm" @click="openCreate">+ Nueva impresora</AppButton>
     </div>
 
     <div v-if="loading" class="space-y-3">
-      <div v-for="i in 4" :key="i" class="h-16 bg-gray-800 rounded-xl animate-pulse" />
+      <div v-for="i in 4" :key="i" class="h-16 bg-surface rounded-xl animate-pulse" />
     </div>
 
     <template v-else>
-      <AppCard v-if="printers.length === 0" class="text-center text-gray-500 py-8">
+      <AppCard v-if="printers.length === 0" class="text-center text-line/70 py-8">
         No hay impresoras registradas.
       </AppCard>
 
@@ -21,23 +21,24 @@
         <div
           v-for="p in printers"
           :key="p.id"
-          class="flex items-center gap-4 bg-gray-800 rounded-xl px-4 py-3 border border-gray-700"
+          class="flex items-center gap-4 bg-surface rounded-xl px-4 py-3 border border-line/20"
         >
           <div class="flex-1 min-w-0">
             <p class="text-sm font-medium text-white truncate">{{ p.brand ? `${p.brand} ${p.name}` : p.name }}</p>
-            <p class="text-xs text-gray-500 mt-0.5">
+            <p class="text-xs text-line/70 mt-0.5">
               {{ p.power_watts }}W promedio
               <span v-if="p.max_power_watts"> · {{ p.max_power_watts }}W máx. técnico</span>
+              <span v-if="p.purchase_cost && p.estimated_lifetime_hours"> · Depreciación activa</span>
             </p>
           </div>
           <span
-            :class="p.is_active ? 'text-green-400 bg-green-400/10 border-green-800' : 'text-gray-500 bg-gray-700/30 border-gray-700'"
+            :class="p.is_active ? 'text-green-300 bg-green-900/40 border-green-800' : 'text-line bg-line/10 border-line/20'"
             class="text-xs px-2 py-0.5 rounded-full border shrink-0"
           >
             {{ p.is_active ? 'Activa' : 'Inactiva' }}
           </span>
           <div class="flex gap-1.5 shrink-0">
-            <button class="text-xs text-blue-400 hover:text-blue-300 px-2 py-1" @click="openEdit(p)">Editar</button>
+            <button class="px-2 py-1 rounded text-xs bg-line/10 text-line hover:bg-line/20 transition-colors" @click="openEdit(p)">Editar</button>
             <button class="text-xs text-red-400 hover:text-red-300 px-2 py-1" @click="confirmDelete(p)">Eliminar</button>
           </div>
         </div>
@@ -54,14 +55,17 @@
       aria-modal="true"
       @keydown.esc="showForm = false"
     >
-      <div class="bg-gray-800 rounded-2xl border border-gray-700 p-6 w-full max-w-sm">
+      <div class="bg-surface rounded-2xl border border-line/20 p-6 w-full max-w-sm">
         <h3 class="text-lg font-semibold text-white mb-4">{{ editingId ? 'Editar' : 'Nueva' }} impresora</h3>
         <div class="space-y-3">
           <AppInput v-model="form.name" label="Nombre del modelo" placeholder="Ej: X1 Carbon" :error="formErrors.name" />
           <AppInput v-model="form.brand" label="Marca" placeholder="Ej: Bambu Lab" />
           <AppInput v-model="form.power_watts" label="Potencia promedio (W)" type="number" placeholder="350" :error="formErrors.power_watts" />
           <AppInput v-model="form.max_power_watts" label="Potencia máxima técnica (W)" type="number" placeholder="1000 (opcional)" />
-          <label class="flex items-center gap-2 text-sm text-gray-300 cursor-pointer">
+          <AppInput v-model="form.purchase_cost" label="Costo de compra (MXN, opcional)" type="number" placeholder="12000" />
+          <AppInput v-model="form.estimated_lifetime_hours" label="Vida útil estimada en horas (opcional)" type="number" placeholder="5000" />
+          <p class="text-xs text-line/70 -mt-1">Si llenas ambos, la cotización cobra la depreciación de esta impresora automáticamente.</p>
+          <label class="flex items-center gap-2 text-sm text-line cursor-pointer">
             <input v-model="form.is_active" type="checkbox" class="rounded" />
             Activa
           </label>
@@ -83,9 +87,9 @@
       aria-modal="true"
       @keydown.esc="deletingPrinter = null"
     >
-      <div class="bg-gray-800 rounded-2xl border border-gray-700 p-6 w-full max-w-sm">
+      <div class="bg-surface rounded-2xl border border-line/20 p-6 w-full max-w-sm">
         <h3 class="text-lg font-semibold text-white mb-2">Eliminar impresora</h3>
-        <p class="text-sm text-gray-400 mb-4">
+        <p class="text-sm text-line mb-4">
           ¿Eliminar <strong class="text-white">{{ deletingPrinter.brand ? `${deletingPrinter.brand} ${deletingPrinter.name}` : deletingPrinter.name }}</strong>?
           Esta acción no se puede deshacer.
         </p>
@@ -106,6 +110,8 @@ import AppInput from '@/components/ui/AppInput.vue'
 import AppAlert from '@/components/ui/AppAlert.vue'
 import { listPrinters, createPrinter, updatePrinter, deletePrinter } from '../services/adminService'
 import { useToast } from '@/composables/useToast'
+import { extractErrorMessage } from '@/utils/errors'
+import { trimDecimal } from '@/utils/formatters'
 import type { Printer } from '@/types'
 
 const toast = useToast()
@@ -119,7 +125,15 @@ const deleting = ref(false)
 const editingId = ref<string | null>(null)
 const deletingPrinter = ref<Printer | null>(null)
 
-const form = ref({ name: '', brand: '', power_watts: '', max_power_watts: '', is_active: true })
+const form = ref({
+  name: '',
+  brand: '',
+  power_watts: '',
+  max_power_watts: '',
+  purchase_cost: '',
+  estimated_lifetime_hours: '',
+  is_active: true,
+})
 const formErrors = ref<Record<string, string>>({})
 
 async function load() {
@@ -138,7 +152,15 @@ onMounted(async () => {
 
 function openCreate() {
   editingId.value = null
-  form.value = { name: '', brand: '', power_watts: '', max_power_watts: '', is_active: true }
+  form.value = {
+    name: '',
+    brand: '',
+    power_watts: '',
+    max_power_watts: '',
+    purchase_cost: '',
+    estimated_lifetime_hours: '',
+    is_active: true,
+  }
   formErrors.value = {}
   showForm.value = true
 }
@@ -150,6 +172,8 @@ function openEdit(p: Printer) {
     brand: p.brand,
     power_watts: String(p.power_watts),
     max_power_watts: p.max_power_watts != null ? String(p.max_power_watts) : '',
+    purchase_cost: p.purchase_cost != null ? trimDecimal(p.purchase_cost) : '',
+    estimated_lifetime_hours: p.estimated_lifetime_hours != null ? String(p.estimated_lifetime_hours) : '',
     is_active: p.is_active,
   }
   formErrors.value = {}
@@ -178,6 +202,8 @@ async function handleSave() {
       brand: form.value.brand.trim(),
       power_watts: Number(form.value.power_watts),
       max_power_watts: form.value.max_power_watts ? Number(form.value.max_power_watts) : null,
+      purchase_cost: form.value.purchase_cost ? Number(form.value.purchase_cost) : null,
+      estimated_lifetime_hours: form.value.estimated_lifetime_hours ? Number(form.value.estimated_lifetime_hours) : null,
       is_active: form.value.is_active,
     }
     if (editingId.value) {
@@ -190,7 +216,7 @@ async function handleSave() {
     showForm.value = false
     await load()
   } catch (err: any) {
-    errorMessage.value = err.response?.data?.message ?? 'Error al guardar'
+    errorMessage.value = extractErrorMessage(err, 'Error al guardar')
   } finally {
     saving.value = false
   }
@@ -206,7 +232,7 @@ async function handleDelete() {
     deletingPrinter.value = null
     await load()
   } catch (err: any) {
-    errorMessage.value = err.response?.data?.message ?? 'Error al eliminar'
+    errorMessage.value = extractErrorMessage(err, 'Error al eliminar')
     deletingPrinter.value = null
   } finally {
     deleting.value = false
