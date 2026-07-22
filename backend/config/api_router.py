@@ -7,7 +7,18 @@ documentada en 04-api-specification.md.
 
 from django.urls import include, path
 
+from core.health_views import HealthCheckView
+from core.media_views import ProtectedMediaDownloadView
+
 urlpatterns = [
+    # Salud del servicio, sin autenticar — para monitoreo (UptimeRobot, etc.)
+    path("health/", HealthCheckView.as_view(), name="health-check"),
+    # Descarga protegida de archivos subidos (ver core/media_access.py)
+    path(
+        "media/download/<str:token>/",
+        ProtectedMediaDownloadView.as_view(),
+        name="protected-media-download",
+    ),
     # Autenticación
     path("auth/", include("apps.authentication.urls")),
     # Pedidos (clientes)

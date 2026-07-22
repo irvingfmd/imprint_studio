@@ -154,6 +154,23 @@ else:
     }
 
 # ============================================================
+# Cache — respaldada por la base de datos, no en memoria.
+# Los throttles de DRF (OTP, registro, cotizador público) usan el cache
+# default de Django; con gunicorn --workers > 1 (ver 10-vps-setup-guide.md)
+# cada worker tendría su propia memoria y el límite sería fácil de saltar
+# rotando entre workers. DatabaseCache comparte el contador entre todos los
+# workers sin agregar Redis — requiere `python manage.py createcachetable`
+# una sola vez (ver guía de despliegue).
+# ============================================================
+
+CACHES = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.db.DatabaseCache",
+        "LOCATION": "django_cache",
+    }
+}
+
+# ============================================================
 # Contraseñas
 # ============================================================
 
@@ -209,6 +226,8 @@ REST_FRAMEWORK = {
     "DEFAULT_THROTTLE_RATES": {
         "otp_send": "5/hour",
         "otp_verify": "10/hour",
+        "register": "10/hour",
+        "quote_estimate": "20/hour",
     },
 }
 
@@ -284,7 +303,7 @@ EMAIL_PORT = int(os.environ.get("EMAIL_PORT", "587"))
 EMAIL_USE_TLS = os.environ.get("EMAIL_USE_TLS", "True").lower() == "true"
 EMAIL_HOST_USER = os.environ.get("EMAIL_HOST_USER", "")
 EMAIL_HOST_PASSWORD = os.environ.get("EMAIL_HOST_PASSWORD", "")
-DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "Imprint Studio <noreply@imprintstudio.com>")
+DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "IMPRINT Studio <noreply@imprintstudio.com>")
 
 # ============================================================
 # Brevo (legacy — se mantiene si alguien lo usa directamente)
@@ -328,6 +347,36 @@ LOGGING = {
         },
     },
 }
+
+# ============================================================
+# Sentry — monitoreo de errores en producción
+# ============================================================
+# Sin SENTRY_DSN configurado, esto no hace nada (ni un import fallido rompe
+# el arranque): el proyecto no depende de tener una cuenta de Sentry para
+# funcionar. En cuanto se agregue SENTRY_DSN al .env, cualquier error 500 en
+# producción llega a Sentry automáticamente — hoy solo quedaba en el log de
+# consola, que nadie revisa.
+SENTRY_DSN = os.environ.get("SENTRY_DSN", "")
+if SENTRY_DSN:
+    import sentry_sdk
+    from sentry_sdk.integrations.django import DjangoIntegration
+    from sentry_sdk.integrations.logging import LoggingIntegration
+
+    sentry_sdk.init(
+        dsn=SENTRY_DSN,
+        integrations=[
+            DjangoIntegration(),
+            # Los logger.error(...) ya existentes en el código (ej. jobs del
+            # scheduler, servicios) se reportan a Sentry sin tener que
+            # agregar código nuevo en cada lugar.
+            LoggingIntegration(level=None, event_level="ERROR"),
+        ],
+        environment="production" if not DEBUG else "development",
+        # Sin tracing/profiling de performance por defecto — solo errores.
+        # Subir esto consume la cuota gratuita mucho más rápido.
+        traces_sample_rate=0.0,
+        send_default_pii=False,
+    )
 
 # ============================================================
 # Seguridad adicional para producción
