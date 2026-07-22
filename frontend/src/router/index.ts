@@ -44,6 +44,7 @@ const router = createRouter({
         { path: 'users', name: 'admin-users', component: () => import('@/modules/admin/views/AdminUsersView.vue') },
         { path: 'config', name: 'admin-config', component: () => import('@/modules/admin/views/AdminConfigView.vue') },
         { path: 'printers', name: 'admin-printers', component: () => import('@/modules/admin/views/AdminPrintersView.vue') },
+        { path: 'labor-task-types', name: 'admin-labor-task-types', component: () => import('@/modules/admin/views/AdminLaborTaskTypesView.vue') },
         { path: 'materials', name: 'admin-materials', component: () => import('@/modules/admin/views/AdminMaterialsView.vue') },
         { path: 'production', name: 'admin-production', component: () => import('@/modules/admin/views/AdminProductionView.vue') },
         { path: 'discounts', name: 'admin-discounts', component: () => import('@/modules/admin/views/AdminDiscountsView.vue') },
@@ -52,7 +53,7 @@ const router = createRouter({
 
     // Públicas (sin auth)
     { path: '/faq', name: 'faq', component: () => import('@/modules/faq/views/FAQView.vue') },
-    { path: '/cotizar', name: 'public-quote', component: () => import('@/modules/quotes/views/PublicQuoteView.vue') },
+    { path: '/quote', name: 'public-quote', component: () => import('@/modules/quotes/views/PublicQuoteView.vue') },
 
     // 404
     { path: '/:pathMatch(.*)*', name: 'not-found', component: () => import('@/views/NotFoundView.vue') },

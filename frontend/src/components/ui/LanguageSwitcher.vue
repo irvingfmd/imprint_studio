@@ -6,8 +6,8 @@
       :class="[
         'px-1.5 py-0.5 rounded transition-colors',
         locale === opt.value
-          ? 'bg-gray-700 text-white'
-          : 'text-gray-500 hover:text-gray-300',
+          ? 'bg-white/15 text-white'
+          : 'text-white/40 hover:text-white/80',
       ]"
       @click="setLocale(opt.value)"
     >

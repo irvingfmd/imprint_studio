@@ -74,6 +74,7 @@ export interface Quote {
   post_processing_cost: string
   packaging_cost: string
   risk_cost: string
+  depreciation_cost: string
   shipping_cost: string
   subtotal: string
   profit_amount: string
@@ -94,6 +95,7 @@ export interface QuoteCalculation {
   post_processing_cost: string
   packaging_cost: string
   risk_cost: string
+  depreciation_cost: string
   shipping_cost: string
   subtotal: string
   profit_amount: string
@@ -169,15 +171,19 @@ export interface OrderEvent {
 
 export type MaterialType = 'PLA' | 'PETG' | 'ABS' | 'TPU' | 'RESIN' | 'OTHER'
 
+export interface MaterialColor {
+  name: string
+  in_stock: boolean
+}
+
 export interface Material {
   id: string
   name: string
   material_type: MaterialType
   brand: string
-  available_colors: string[]
+  available_colors: MaterialColor[]
   price_per_kg: string
-  stock_grams: string
-  min_stock_grams: string
+  in_stock: boolean
   is_active: boolean
   created_at: string
   updated_at: string
@@ -189,9 +195,27 @@ export interface Printer {
   brand: string
   power_watts: number
   max_power_watts: number | null
+  purchase_cost: string | null
+  estimated_lifetime_hours: number | null
   is_active: boolean
   created_at: string
   updated_at: string
+}
+
+export interface LaborTaskType {
+  id: string
+  name: string
+  display_order: number
+  is_active: boolean
+  created_at: string
+  updated_at: string
+}
+
+export interface LaborEntryInput {
+  task_type_id?: string | null
+  worker_name?: string
+  hourly_rate: string
+  minutes: string
 }
 
 export interface BusinessConfig {

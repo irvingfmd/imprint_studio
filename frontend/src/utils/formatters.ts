@@ -12,6 +12,24 @@ export function formatDate(iso: string): string {
   }).format(new Date(iso))
 }
 
+// El backend serializa los DecimalField con sus decimales fijos ("330.00", "10.00").
+// Para campos editables no queremos forzar esos ceros — el usuario decide cuándo
+// usar decimales. Quita los ceros de más sin tocar la precisión real del valor.
+export function trimDecimal(value: string | number): string {
+  const num = typeof value === 'string' ? parseFloat(value) : value
+  return Number.isFinite(num) ? String(num) : String(value)
+}
+
+// Algunas notas del historial de estados (ej. "Cotización #ABC123 generada.
+// Total: $232.40") traen el monto pegado al texto en una sola oración plana.
+// Se separa para poder darle su propio tratamiento tipográfico (monto en
+// blanco/negrita) en vez de perderse como texto gris corrido.
+export function parseHistoryNote(notes: string): { text: string; amount: string | null } {
+  const match = notes.match(/^(.*?)\s*Total:\s*\$([\d.]+)\s*$/)
+  if (!match) return { text: notes, amount: null }
+  return { text: match[1].trim(), amount: match[2] }
+}
+
 export function formatDateTime(iso: string): string {
   return new Intl.DateTimeFormat('es-MX', {
     day: '2-digit', month: 'short', year: 'numeric',
@@ -78,6 +96,6 @@ export const REQUEST_TYPE_LABELS: Record<string, string> = {
 }
 
 export const DELIVERY_METHOD_LABELS: Record<string, string> = {
-  PICKUP: 'Recoger en tienda',
+  PICKUP: 'Recolección personal',
   SHIPPING: 'Envío a domicilio',
 }

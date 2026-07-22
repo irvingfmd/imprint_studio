@@ -6,7 +6,7 @@
         :key="toast.id"
         :class="['pointer-events-auto flex items-center gap-2 px-4 py-3 rounded-xl text-sm shadow-xl border max-w-xs', variantClass(toast.variant)]"
       >
-        <span class="shrink-0 font-bold">{{ icon(toast.variant) }}</span>
+        <component :is="icon(toast.variant)" class="w-4 h-4 shrink-0" />
         <span>{{ toast.message }}</span>
       </div>
     </TransitionGroup>
@@ -15,19 +15,20 @@
 
 <script setup lang="ts">
 import { useToast } from '@/composables/useToast'
+import { IconCheckCircle, IconXCircle, IconInformationCircle } from './icons'
 
 const { toasts } = useToast()
 
 function variantClass(v: string) {
   return {
-    success: 'bg-green-900/95 border-green-700 text-green-200',
-    error: 'bg-red-900/95 border-red-700 text-red-200',
-    info: 'bg-blue-900/95 border-blue-700 text-blue-200',
-  }[v] ?? 'bg-gray-800 border-gray-700 text-gray-200'
+    success: 'bg-green-900/90 border-green-800 text-green-300',
+    error: 'bg-red-900/90 border-red-800 text-red-300',
+    info: 'bg-line/10 border-line/30 text-white',
+  }[v] ?? 'bg-surface border-line/20 text-white'
 }
 
 function icon(v: string) {
-  return { success: '✓', error: '✕', info: 'ℹ' }[v] ?? '•'
+  return { success: IconCheckCircle, error: IconXCircle, info: IconInformationCircle }[v] ?? IconInformationCircle
 }
 </script>
 

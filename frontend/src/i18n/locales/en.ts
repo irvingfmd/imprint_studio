@@ -60,7 +60,7 @@ export default {
       WEB_MODEL: 'Web link',
     },
     delivery_method: {
-      PICKUP: 'Pickup at workshop',
+      PICKUP: 'Personal pickup',
       SHIPPING: 'Home delivery',
     },
   },

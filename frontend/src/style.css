@@ -1,16 +1,15 @@
 @import "tailwindcss";
 
+/* Identidad visual Imprint Studio — ver .claude/commands/visual-identity.md */
 @theme {
-  --color-primary-50: #eff6ff;
-  --color-primary-100: #dbeafe;
-  --color-primary-200: #bfdbfe;
-  --color-primary-300: #93c5fd;
-  --color-primary-400: #60a5fa;
-  --color-primary-500: #3b82f6;
-  --color-primary-600: #2563eb;
-  --color-primary-700: #1d4ed8;
-  --color-primary-800: #1e40af;
-  --color-primary-900: #1e3a8a;
+  --color-cream: #211832;       /* alias de ink — ver nota en el skill */
+  --color-ink: #211832;
+  --color-surface: #412b6b;
+  --color-surface-alt: #5c3e94;
+  --color-brand: #f25912;
+  --color-accent-ink: #211832;  /* texto sobre fondo naranja — nunca white, ver skill */
+  --color-ink-muted: #d0d0d0;
+  --color-line: #d0d0d0;
 }
 
 html, body, #app {
@@ -20,10 +19,16 @@ html, body, #app {
 }
 
 body {
-  background-color: #111827;
-  color: #f9fafb;
+  background-color: var(--color-cream);
+  color: #ffffff;
   font-family: system-ui, -apple-system, sans-serif;
   -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, h3 {
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  font-weight: 800;
 }
 
 * {
