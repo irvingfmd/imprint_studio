@@ -71,8 +71,8 @@ class Command(BaseCommand):
                 "question": "¿Hacen envíos?",
                 "answer": (
                     "Sí, hacemos envíos a todo México. El costo de envío se incluye en la cotización. "
-                    "También puedes recoger tu pedido directamente en nuestro taller en Tuxtla Gutiérrez, Chiapas, "
-                    "sin costo adicional."
+                    "También puedes recoger tu pedido sin costo adicional; coordinamos el día y el punto de "
+                    "encuentro contigo después de aceptar tu cotización."
                 ),
                 "display_order": 6,
             },
