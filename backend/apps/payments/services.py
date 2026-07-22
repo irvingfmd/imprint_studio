@@ -7,10 +7,40 @@ from django.db import transaction
 from django.utils import timezone
 
 from apps.notifications.services import NotificationService
-from apps.orders.models import EventType, Order, OrderEvent, OrderPaymentStatus
+from apps.orders.models import EventType, Order, OrderEvent, OrderPaymentStatus, OrderStatus
 
 from . import selectors
 from .models import Payment, PaymentMethod, PaymentStatus, PaymentType
+
+
+def _advance_order_status_if_fully_paid(order: Order, new_payment_status: str | None, changed_by) -> None:
+    """
+    Si el pago que se acaba de confirmar deja al pedido completamente
+    pagado, avanza order.status a FULLY_PAID automáticamente — antes había
+    que hacerlo a mano en un segundo paso y era fácil olvidarlo.
+
+    No revienta si la transición no aplica (ej. el pedido de pago completo
+    ya llegó a FULLY_PAID desde que se aceptó la cotización, antes de que
+    el pago se confirmara — ver QuoteService.accept_quote) ni si el pedido
+    está en un estado desde el que status-flow.md no permite llegar ahí
+    directamente.
+    """
+    if new_payment_status != OrderPaymentStatus.FULLY_PAID:
+        return
+    if order.status == OrderStatus.FULLY_PAID:
+        return
+
+    from apps.production.services import VALID_TRANSITIONS, OrderStatusTransitionService
+
+    if OrderStatus.FULLY_PAID not in VALID_TRANSITIONS.get(order.status, []):
+        return
+
+    OrderStatusTransitionService.transition(
+        order=order,
+        new_status=OrderStatus.FULLY_PAID,
+        changed_by=changed_by,
+        notes="Pago completo confirmado.",
+    )
 
 
 class PaymentService:
@@ -44,7 +74,15 @@ class PaymentService:
         Confirma un pago pendiente.
         Actualiza el estado financiero del pedido y genera el evento correspondiente.
         """
-        payment = selectors.get_payment_by_id(payment_id)
+        # select_for_update: dos confirmaciones simultáneas del mismo pago
+        # (doble clic, dos pestañas) no deben poder pasar ambas la
+        # validación de estado y confirmar el pago dos veces.
+        payment = (
+            Payment.objects.select_for_update()
+            .filter(id=payment_id, is_deleted=False)
+            .select_related("confirmed_by")
+            .first()
+        )
         if not payment:
             raise ValueError("Pago no encontrado.")
         if payment.payment_status != PaymentStatus.PENDING:
@@ -56,13 +94,17 @@ class PaymentService:
         payment.notes = notes
         payment.save(update_fields=["payment_status", "confirmed_by", "confirmed_at", "notes"])
 
-        order = payment.order
+        # Se bloquea también el pedido: dos pagos distintos del mismo
+        # pedido confirmándose a la vez no deben poder pisarse el uno al
+        # otro al escribir order.payment_status.
+        order = Order.objects.select_for_update().get(id=payment.order_id)
         event_type = _resolve_confirmation_event(payment.payment_type)
         new_payment_status = _resolve_order_payment_status(payment.payment_type)
 
         if new_payment_status:
             order.payment_status = new_payment_status
             order.save(update_fields=["payment_status", "updated_at"])
+            _advance_order_status_if_fully_paid(order, new_payment_status, confirmed_by)
 
         OrderEvent.objects.create(
             order=order,
@@ -72,7 +114,7 @@ class PaymentService:
             created_by=confirmed_by,
         )
 
-        NotificationService.notify_payment_confirmed(order)
+        transaction.on_commit(lambda: NotificationService.notify_payment_confirmed(order))
 
         return payment
 
@@ -80,7 +122,12 @@ class PaymentService:
     @transaction.atomic
     def reject_payment(payment_id: str, confirmed_by, reason: str) -> Payment:
         """Rechaza un pago pendiente."""
-        payment = selectors.get_payment_by_id(payment_id)
+        payment = (
+            Payment.objects.select_for_update()
+            .filter(id=payment_id, is_deleted=False)
+            .select_related("order", "confirmed_by")
+            .first()
+        )
         if not payment:
             raise ValueError("Pago no encontrado.")
         if payment.payment_status != PaymentStatus.PENDING:
@@ -100,7 +147,7 @@ class PaymentService:
             created_by=confirmed_by,
         )
 
-        NotificationService.notify_payment_rejected(payment.order)
+        transaction.on_commit(lambda: NotificationService.notify_payment_rejected(payment.order))
 
         return payment
 
@@ -119,7 +166,9 @@ class PaymentService:
         Se usa cuando el cliente envió comprobante por WhatsApp u otro canal externo.
         """
         try:
-            order = Order.objects.get(id=order_id, is_deleted=False)
+            # Bloqueado: un pago manual y una confirmación de pago normal
+            # no deben poder pisarse al escribir order.payment_status.
+            order = Order.objects.select_for_update().get(id=order_id, is_deleted=False)
         except Order.DoesNotExist:
             raise ValueError("Pedido no encontrado.")
 
@@ -141,6 +190,7 @@ class PaymentService:
         if new_payment_status:
             order.payment_status = new_payment_status
             order.save(update_fields=["payment_status", "updated_at"])
+            _advance_order_status_if_fully_paid(order, new_payment_status, confirmed_by)
 
         OrderEvent.objects.create(
             order=order,
@@ -150,7 +200,7 @@ class PaymentService:
             created_by=confirmed_by,
         )
 
-        NotificationService.notify_payment_confirmed(order)
+        transaction.on_commit(lambda: NotificationService.notify_payment_confirmed(order))
 
         return payment
 
@@ -167,7 +217,11 @@ class PaymentService:
         from django.db.models import Sum
 
         try:
-            order = Order.objects.get(id=order_id, is_deleted=False)
+            # Bloqueado: dos reembolsos simultáneos del mismo pedido no
+            # deben poder leer el mismo "disponible" y ambos aprobarse,
+            # rebasando lo realmente pagado. El segundo espera a que el
+            # primero libere el candado y recalcula sobre datos frescos.
+            order = Order.objects.select_for_update().get(id=order_id, is_deleted=False)
         except Order.DoesNotExist:
             raise ValueError("Pedido no encontrado.")
 
@@ -217,7 +271,7 @@ class PaymentService:
             created_by=confirmed_by,
         )
 
-        NotificationService.notify_refund_processed(order, amount)
+        transaction.on_commit(lambda: NotificationService.notify_refund_processed(order, amount))
 
         return payment
 

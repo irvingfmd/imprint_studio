@@ -6,11 +6,21 @@ from decimal import Decimal
 
 from rest_framework import serializers
 
+from core.media_access import build_file_download_url
+
 from .models import Payment, PaymentMethod, PaymentType
 
 
 class PaymentSerializer(serializers.ModelSerializer):
-    """Representación completa de un pago."""
+    """
+    Representación completa de un pago.
+    `proof_file_url` se sirve como enlace de descarga firmado y de corta
+    duración cuando apunta a un comprobante local (ver core/media_access.py).
+    Requiere `context={"request": request}` — si falta, retorna la ruta
+    almacenada sin envolver (solo ocurre en tests que no pasan contexto).
+    """
+
+    proof_file_url = serializers.SerializerMethodField()
 
     class Meta:
         model = Payment
@@ -29,6 +39,12 @@ class PaymentSerializer(serializers.ModelSerializer):
             "created_at",
         ]
         read_only_fields = fields
+
+    def get_proof_file_url(self, obj: Payment) -> str:
+        request = self.context.get("request")
+        if request is None or not obj.proof_file_url:
+            return obj.proof_file_url
+        return build_file_download_url(obj.proof_file_url, request)
 
 
 class PaymentProofSerializer(serializers.Serializer):

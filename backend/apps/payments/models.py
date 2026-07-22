@@ -102,6 +102,15 @@ class Payment(models.Model):
             models.Index(fields=["confirmed_at"]),
             models.Index(fields=["order", "payment_status"]),
         ]
+        constraints = [
+            # Los serializers ya exigen amount > 0, pero esto es la última
+            # línea de defensa a nivel de base de datos por si algún código
+            # futuro crea un Payment directamente sin pasar por ellos.
+            models.CheckConstraint(
+                condition=models.Q(amount__gt=0),
+                name="payment_amount_positive",
+            ),
+        ]
 
     def __str__(self) -> str:
         return f"{self.payment_type} — {self.payment_status} — ${self.amount}"

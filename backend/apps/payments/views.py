@@ -10,8 +10,9 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 
 from apps.orders.selectors import get_order_by_id
-from core.permissions import IsAdmin
+from core.permissions import IsAdmin, is_owner_or_admin
 from core.responses import created_response, error_response, success_response
+from core.uploads import validate_upload
 
 from . import selectors, services
 from .serializers import (
@@ -34,10 +35,10 @@ class OrderPaymentListView(APIView):
         order = get_order_by_id(str(order_id))
         if not order:
             return error_response("Order not found", status_code=status.HTTP_404_NOT_FOUND)
-        if order.customer_id != request.user.id and not request.user.is_admin:
+        if not is_owner_or_admin(request, order):
             return error_response("Permission denied", status_code=status.HTTP_403_FORBIDDEN)
         payments = selectors.get_payments_for_order(order_id)
-        serializer = PaymentSerializer(payments, many=True)
+        serializer = PaymentSerializer(payments, many=True, context={"request": request})
         return success_response(
             data={"count": payments.count(), "results": serializer.data},
             message="Payments retrieved",
@@ -53,9 +54,9 @@ class PaymentDetailView(APIView):
         payment = selectors.get_payment_by_id(payment_id)
         if not payment:
             return error_response("Payment not found", status_code=status.HTTP_404_NOT_FOUND)
-        if payment.order.customer_id != request.user.id and not request.user.is_admin:
+        if not is_owner_or_admin(request, payment):
             return error_response("Permission denied", status_code=status.HTTP_403_FORBIDDEN)
-        serializer = PaymentSerializer(payment)
+        serializer = PaymentSerializer(payment, context={"request": request})
         return success_response(data=serializer.data, message="Payment retrieved")
 
 
@@ -76,7 +77,7 @@ class PaymentProofView(APIView):
         payment = selectors.get_payment_by_id(str(payment_id))
         if not payment:
             return error_response("Payment not found", status_code=status.HTTP_404_NOT_FOUND)
-        if payment.order.customer_id != request.user.id and not request.user.is_admin:
+        if not is_owner_or_admin(request, payment):
             return error_response("Permission denied", status_code=status.HTTP_403_FORBIDDEN)
 
         uploaded_file = request.FILES.get("file")
@@ -86,21 +87,12 @@ class PaymentProofView(APIView):
                 status_code=status.HTTP_400_BAD_REQUEST,
             )
 
-        ext = os.path.splitext(uploaded_file.name)[1].lower()
         allowed_extensions = {".jpg", ".jpeg", ".png", ".webp", ".pdf"}
-        if ext not in allowed_extensions:
-            return error_response(
-                "Formato no permitido. Usa JPG, PNG, WEBP o PDF.",
-                status_code=status.HTTP_400_BAD_REQUEST,
-            )
+        error = validate_upload(uploaded_file, allowed_extensions, max_size_bytes=10 * 1024 * 1024)
+        if error:
+            return error_response(error, status_code=status.HTTP_400_BAD_REQUEST)
 
-        max_size = 10 * 1024 * 1024  # 10 MB
-        if uploaded_file.size > max_size:
-            return error_response(
-                "El archivo no puede superar los 10 MB.",
-                status_code=status.HTTP_400_BAD_REQUEST,
-            )
-
+        ext = os.path.splitext(uploaded_file.name)[1].lower()
         save_path = default_storage.save(
             f"proofs/{payment_id}{ext}",
             uploaded_file,
@@ -149,7 +141,7 @@ class AdminPaymentListView(APIView):
         )
         paginator = Paginator(payments, page_size)
         page = paginator.get_page(request.query_params.get("page", 1))
-        serializer = PaymentSerializer(page.object_list, many=True)
+        serializer = PaymentSerializer(page.object_list, many=True, context={"request": request})
         return success_response(
             data={
                 "count": paginator.count,

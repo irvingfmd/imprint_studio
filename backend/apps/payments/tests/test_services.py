@@ -177,6 +177,37 @@ class TestConfirmPayment:
                 confirmed_by=admin_user,
             )
 
+    def test_confirming_balance_from_ready_advances_order_status(self, customer, admin_user):
+        # Antes había que mover el pedido a FULLY_PAID a mano en un
+        # segundo paso — ahora confirmar el saldo desde READY (el estado
+        # real en el que se confirma el saldo, según status-flow.md) lo
+        # avanza solo.
+        order = _make_order(customer, status=OrderStatus.READY)
+        order.payment_status = OrderPaymentStatus.DEPOSIT_PAID
+        order.save()
+        payment = _make_payment(order, ptype=PaymentType.BALANCE)
+
+        PaymentService.confirm_payment(payment_id=str(payment.id), confirmed_by=admin_user)
+
+        order.refresh_from_db()
+        assert order.status == OrderStatus.FULLY_PAID
+        assert OrderEvent.objects.filter(order=order, event_type=EventType.STATUS_CHANGED).exists()
+
+    def test_confirming_payment_from_non_advanceable_status_does_not_raise(self, customer, admin_user):
+        # Si el pedido está en un estado desde el que status-flow.md no
+        # permite saltar directo a FULLY_PAID (ej. todavía imprimiendo),
+        # confirmar el pago no debe reventar — solo no toca order.status.
+        order = _make_order(customer, status=OrderStatus.PRINTING)
+        order.payment_status = OrderPaymentStatus.DEPOSIT_PAID
+        order.save()
+        payment = _make_payment(order, ptype=PaymentType.BALANCE)
+
+        PaymentService.confirm_payment(payment_id=str(payment.id), confirmed_by=admin_user)
+
+        order.refresh_from_db()
+        assert order.status == OrderStatus.PRINTING
+        assert order.payment_status == OrderPaymentStatus.FULLY_PAID
+
 
 @pytest.mark.django_db
 class TestRejectPayment:

@@ -109,3 +109,17 @@ class TestPaymentModel:
         payment = _make_payment(order, confirmed_by=admin_user)
         payment.refresh_from_db()
         assert payment.confirmed_by == admin_user
+
+    def test_zero_amount_rejected_at_db_level(self, customer):
+        from django.db import IntegrityError
+
+        order = _make_order(customer)
+        with pytest.raises(IntegrityError):
+            _make_payment(order, amount=Decimal("0.00"))
+
+    def test_negative_amount_rejected_at_db_level(self, customer):
+        from django.db import IntegrityError
+
+        order = _make_order(customer)
+        with pytest.raises(IntegrityError):
+            _make_payment(order, amount=Decimal("-50.00"))
