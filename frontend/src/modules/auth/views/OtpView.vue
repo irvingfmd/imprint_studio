@@ -1,15 +1,15 @@
 <template>
-  <div class="bg-gray-800 rounded-2xl border border-gray-700 p-8">
+  <div class="bg-surface rounded-2xl border border-line/20 p-8">
     <h2 class="text-xl font-semibold text-white mb-1">Verificar código</h2>
-    <p class="text-gray-400 text-sm mb-4">
+    <p class="text-line text-sm mb-4">
       Ingresa el código de 6 dígitos enviado a
-      <span class="text-gray-200 font-medium">{{ phone }}</span>
+      <span class="text-white font-medium">{{ phone }}</span>
     </p>
 
     <!-- Banner de desarrollo: solo visible en modo DEV -->
-    <div v-if="devCode && isDev" class="mb-4 p-3 rounded-lg bg-yellow-900/40 border border-yellow-700 text-yellow-200">
+    <div v-if="devCode && isDev" class="mb-4 p-3 rounded-lg bg-yellow-900/40 border border-yellow-800 text-yellow-300">
       <p class="text-xs font-semibold text-yellow-400 mb-1">MODO DESARROLLO — solo visible localmente</p>
-      <p class="text-2xl font-mono font-bold tracking-widest text-center text-yellow-100">{{ devCode }}</p>
+      <p class="text-2xl font-mono font-bold tracking-widest text-center text-yellow-300">{{ devCode }}</p>
     </div>
 
     <form @submit.prevent="handleVerify" class="space-y-4">
@@ -34,16 +34,16 @@
     <button
       class="mt-4 w-full text-center text-sm transition-colors"
       :class="resendCooldown > 0
-        ? 'text-gray-600 cursor-not-allowed'
-        : 'text-gray-400 hover:text-gray-200'"
+        ? 'text-line/70 cursor-not-allowed'
+        : 'text-line hover:text-white'"
       :disabled="resendCooldown > 0"
       @click="handleResend"
     >
       {{ resendCooldown > 0 ? `Reenviar código en ${resendCooldown}s` : 'Reenviar código' }}
     </button>
 
-    <p class="text-center text-sm text-gray-400 mt-4">
-      <RouterLink to="/login" class="text-blue-400 hover:text-blue-300">← Cambiar número</RouterLink>
+    <p class="text-center text-sm text-line mt-4">
+      <RouterLink to="/login" class="text-brand hover:text-brand/80">← Cambiar número</RouterLink>
     </p>
   </div>
 </template>

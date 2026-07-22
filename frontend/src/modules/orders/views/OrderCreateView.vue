@@ -1,7 +1,7 @@
 <template>
   <div class="p-6 max-w-2xl">
     <div class="mb-6">
-      <RouterLink to="/orders" class="text-sm text-gray-400 hover:text-gray-200 flex items-center gap-1 mb-3 w-fit">
+      <RouterLink to="/orders" class="text-sm text-line hover:text-white flex items-center gap-1 mb-3 w-fit">
         ← Mis pedidos
       </RouterLink>
       <h1 class="text-xl font-semibold text-white">Nuevo pedido</h1>
@@ -9,18 +9,19 @@
 
     <form @submit.prevent="handleCreate" class="space-y-5">
       <AppCard>
-        <h3 class="text-sm font-medium text-gray-300 mb-4">Información del pedido</h3>
+        <h3 class="text-sm font-medium text-line mb-4">Información del pedido</h3>
         <div class="space-y-4">
           <AppInput v-model="form.title" label="Título" placeholder="Ej: Figura personalizada de anime" :error="errors.title" :disabled="loading" />
           <div>
-            <label class="block text-sm font-medium text-gray-300 mb-1.5">Descripción</label>
+            <label class="block text-sm font-medium text-line mb-1.5">Descripción</label>
             <textarea
               v-model="form.description"
               rows="3"
               placeholder="Describe lo que necesitas imprimir..."
               :disabled="loading"
-              class="w-full rounded-lg bg-gray-800 border border-gray-700 text-gray-100 placeholder-gray-500 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 disabled:opacity-50 resize-none"
+              class="w-full rounded-lg bg-surface border border-line/20 text-white placeholder-line/50 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand focus:border-brand disabled:opacity-50 resize-none"
             />
+            <p v-if="errors.description" class="mt-1 text-xs text-red-400">{{ errors.description }}</p>
           </div>
           <div class="grid grid-cols-2 gap-4">
             <AppInput v-model="form.color" label="Color deseado" placeholder="Ej: Negro" :error="errors.color" :disabled="loading" />
@@ -30,7 +31,7 @@
       </AppCard>
 
       <AppCard>
-        <h3 class="text-sm font-medium text-gray-300 mb-4">Tipo de solicitud</h3>
+        <h3 class="text-sm font-medium text-line mb-4">Tipo de solicitud</h3>
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <button
             v-for="opt in requestTypes"
@@ -40,41 +41,41 @@
             :class="[
               'rounded-lg border p-3 text-left transition-colors',
               form.request_type === opt.value
-                ? 'border-blue-500 bg-blue-600/10 text-blue-300'
-                : 'border-gray-700 hover:border-gray-600 text-gray-300',
+                ? 'border-brand bg-brand/10 text-brand'
+                : 'border-line/20 hover:border-line/30 text-line',
             ]"
             @click="form.request_type = opt.value"
           >
             <p class="font-medium text-sm">{{ opt.label }}</p>
-            <p class="text-xs text-gray-500 mt-0.5">{{ opt.desc }}</p>
+            <p class="text-xs text-line/70 mt-0.5">{{ opt.desc }}</p>
           </button>
         </div>
 
         <!-- Campos adicionales por tipo de solicitud -->
         <div v-if="form.request_type === 'REFERENCE'" class="mt-4 space-y-2">
-          <label class="block text-xs text-gray-400">Imágenes de referencia (JPG, PNG, WEBP)</label>
+          <label class="block text-xs text-line">Imágenes de referencia (JPG, PNG, WEBP)</label>
           <input type="file" accept="image/*" multiple ref="fileInputRef" class="hidden" @change="handleFilesSelected" />
           <AppButton type="button" size="sm" variant="secondary" :disabled="loading" @click="(fileInputRef as HTMLInputElement)?.click()">
             + Agregar imágenes
           </AppButton>
           <ul v-if="selectedFiles.length" class="space-y-1 mt-2">
-            <li v-for="(f, i) in selectedFiles" :key="i" class="flex items-center gap-2 text-sm text-gray-400">
+            <li v-for="(f, i) in selectedFiles" :key="i" class="flex items-center gap-2 text-sm text-line">
               <span class="truncate flex-1">{{ f.name }}</span>
-              <button type="button" class="text-red-400 shrink-0 hover:text-red-300" @click="removeFile(i)">✕</button>
+              <button type="button" class="text-red-400 shrink-0 hover:text-red-300" aria-label="Quitar archivo" @click="removeFile(i)">✕</button>
             </li>
           </ul>
         </div>
 
         <div v-if="form.request_type === 'PRINTABLE_FILE'" class="mt-4 space-y-2">
-          <label class="block text-xs text-gray-400">Archivo 3D (STL, OBJ o 3MF)</label>
+          <label class="block text-xs text-line">Archivo 3D (STL, OBJ o 3MF)</label>
           <input type="file" accept=".stl,.obj,.3mf" multiple ref="fileInputRef" class="hidden" @change="handleFilesSelected" />
           <AppButton type="button" size="sm" variant="secondary" :disabled="loading" @click="(fileInputRef as HTMLInputElement)?.click()">
             + Agregar archivo 3D
           </AppButton>
           <ul v-if="selectedFiles.length" class="space-y-1 mt-2">
-            <li v-for="(f, i) in selectedFiles" :key="i" class="flex items-center gap-2 text-sm text-gray-400">
+            <li v-for="(f, i) in selectedFiles" :key="i" class="flex items-center gap-2 text-sm text-line">
               <span class="truncate flex-1">{{ f.name }}</span>
-              <button type="button" class="text-red-400 shrink-0 hover:text-red-300" @click="removeFile(i)">✕</button>
+              <button type="button" class="text-red-400 shrink-0 hover:text-red-300" aria-label="Quitar archivo" @click="removeFile(i)">✕</button>
             </li>
           </ul>
         </div>
@@ -95,17 +96,17 @@
             :error="errors.webModelName"
             :disabled="loading"
           />
-          <div class="rounded-lg border border-yellow-700/50 bg-yellow-900/20 px-3 py-2 text-xs text-yellow-300">
-            Si el modelo es de pago, el costo de la licencia corre por tu cuenta. Imprint Studio solo cobra el servicio de impresión.
+          <div class="rounded-lg border border-yellow-800 bg-yellow-900/40 px-3 py-2 text-xs text-yellow-300">
+            Si el modelo es de pago, el costo de la licencia corre por tu cuenta. IMPRINT Studio solo cobra el servicio de impresión.
           </div>
         </div>
       </AppCard>
 
       <AppCard>
-        <h3 class="text-sm font-medium text-gray-300 mb-4">Prioridad y entrega</h3>
+        <h3 class="text-sm font-medium text-line mb-4">Prioridad y entrega</h3>
         <div class="space-y-4">
           <div>
-            <label class="block text-sm font-medium text-gray-300 mb-2">Prioridad</label>
+            <label class="block text-sm font-medium text-line mb-2">Prioridad</label>
             <div class="flex gap-2">
               <button
                 v-for="opt in priorities"
@@ -115,19 +116,19 @@
                 :class="[
                   'flex-1 rounded-lg border py-2 text-xs font-medium transition-colors',
                   form.priority === opt.value
-                    ? 'border-blue-500 bg-blue-600/10 text-blue-300'
-                    : 'border-gray-700 hover:border-gray-600 text-gray-300',
+                    ? 'border-brand bg-brand/10 text-brand'
+                    : 'border-line/20 hover:border-line/30 text-line',
                 ]"
                 @click="form.priority = opt.value"
               >
                 {{ opt.label }}
               </button>
             </div>
-            <p class="text-xs text-gray-500 mt-1">{{ priorityNote }}</p>
+            <p class="text-xs text-line/70 mt-1">{{ priorityNote }}</p>
           </div>
 
           <div>
-            <label class="block text-sm font-medium text-gray-300 mb-2">Método de entrega</label>
+            <label class="block text-sm font-medium text-line mb-2">Método de entrega</label>
             <div class="grid grid-cols-2 gap-3">
               <button
                 v-for="opt in deliveryMethods"
@@ -137,13 +138,13 @@
                 :class="[
                   'rounded-lg border p-3 text-left transition-colors',
                   form.delivery_method === opt.value
-                    ? 'border-blue-500 bg-blue-600/10 text-blue-300'
-                    : 'border-gray-700 hover:border-gray-600 text-gray-300',
+                    ? 'border-brand bg-brand/10 text-brand'
+                    : 'border-line/20 hover:border-line/30 text-line',
                 ]"
                 @click="form.delivery_method = opt.value"
               >
                 <p class="font-medium text-sm">{{ opt.label }}</p>
-                <p class="text-xs text-gray-500 mt-0.5">{{ opt.desc }}</p>
+                <p class="text-xs text-line/70 mt-0.5">{{ opt.desc }}</p>
               </button>
             </div>
           </div>
@@ -166,8 +167,10 @@ import AppInput from '@/components/ui/AppInput.vue'
 import AppCard from '@/components/ui/AppCard.vue'
 import AppAlert from '@/components/ui/AppAlert.vue'
 import { createOrder, addWebModelLink, uploadOrderFile } from '../services/orderService'
+import { useToast } from '@/composables/useToast'
 
 const router = useRouter()
+const toast = useToast()
 const loading = ref(false)
 const errorMessage = ref('')
 const errors = ref<Record<string, string>>({})
@@ -213,7 +216,7 @@ const priorities = [
 ]
 
 const deliveryMethods = [
-  { value: 'PICKUP', label: 'Recoger en taller', desc: 'Pasa a recoger tu pedido' },
+  { value: 'PICKUP', label: 'Recolección personal', desc: 'Pasa a recoger tu pedido' },
   { value: 'SHIPPING', label: 'Envío a domicilio', desc: 'Te lo enviamos a tu dirección' },
 ]
 
@@ -224,6 +227,11 @@ const priorityNote = computed(() => ({
 }[form.priority]))
 
 async function handleCreate() {
+  // El :disabled del botón no alcanza a pintarse entre dos clics muy
+  // seguidos (doble clic real o Enter repetido) — sin este guard, ambas
+  // invocaciones corren la validación y llegan a crear el pedido por
+  // separado, duplicándolo.
+  if (loading.value) return
   errorMessage.value = ''
   errors.value = {}
 
@@ -231,7 +239,7 @@ async function handleCreate() {
     errors.value.title = 'El título es obligatorio'
   }
   if (!form.description.trim()) {
-    errorMessage.value = 'La descripción es obligatoria'
+    errors.value.description = 'La descripción es obligatoria'
   }
   if (Number(form.quantity) < 1) {
     errors.value.quantity = 'La cantidad mínima es 1'
@@ -247,18 +255,13 @@ async function handleCreate() {
   if (Object.keys(errors.value).length > 0 || errorMessage.value) return
 
   loading.value = true
+  let createdOrderId: string | null = null
   try {
     const result = await createOrder({
       ...form,
       quantity: Number(form.quantity),
     })
-    if (form.request_type === 'WEB_MODEL') {
-      await addWebModelLink(result.id, webModelUrl.value.trim(), webModelName.value.trim())
-    } else if (selectedFiles.value.length) {
-      const fileType = form.request_type === 'REFERENCE' ? 'REFERENCE' : 'PRINTABLE_FILE'
-      await Promise.all(selectedFiles.value.map(f => uploadOrderFile(result.id, f, fileType)))
-    }
-    router.push(`/orders/${result.id}`)
+    createdOrderId = result.id
   } catch (err: any) {
     const data = err.response?.data
     if (data?.errors) {
@@ -268,8 +271,25 @@ async function handleCreate() {
     } else {
       errorMessage.value = data?.message ?? 'Error al crear el pedido'
     }
-  } finally {
     loading.value = false
+    return
   }
+
+  // El pedido ya existe en este punto — un fallo de aquí en adelante no debe
+  // dejar al cliente creyendo que nada pasó ni invitarlo a reintentar y
+  // duplicar el pedido. Se navega al detalle, donde puede volver a subir el
+  // archivo/enlace con el mismo formulario que usaría en cualquier momento.
+  try {
+    if (form.request_type === 'WEB_MODEL') {
+      await addWebModelLink(createdOrderId, webModelUrl.value.trim(), webModelName.value.trim())
+    } else if (selectedFiles.value.length) {
+      const fileType = form.request_type === 'REFERENCE' ? 'REFERENCE' : 'PRINTABLE_FILE'
+      await Promise.all(selectedFiles.value.map(f => uploadOrderFile(createdOrderId!, f, fileType)))
+    }
+  } catch {
+    toast.show('Tu pedido se creó, pero no se pudo subir el archivo/enlace. Puedes volver a intentarlo desde el detalle del pedido.', 'error')
+  }
+  loading.value = false
+  router.push(`/orders/${createdOrderId}`)
 }
 </script>

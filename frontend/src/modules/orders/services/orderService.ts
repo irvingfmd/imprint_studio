@@ -76,5 +76,5 @@ export async function getReview(orderId: string): Promise<{ id: string; rating: 
 }
 
 export async function createReview(orderId: string, rating: number, comment: string): Promise<void> {
-  await api.post(`/orders/${orderId}/review/create/`, { rating, comment })
+  await api.post(`/orders/${orderId}/review/`, { rating, comment })
 }

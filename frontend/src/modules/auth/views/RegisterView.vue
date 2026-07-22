@@ -1,7 +1,7 @@
 <template>
-  <div class="bg-gray-800 rounded-2xl border border-gray-700 p-8">
+  <div class="bg-surface rounded-2xl border border-line/20 p-8">
     <h2 class="text-xl font-semibold text-white mb-1">Crear cuenta</h2>
-    <p class="text-gray-400 text-sm mb-6">Regístrate para hacer tus pedidos</p>
+    <p class="text-line text-sm mb-6">Regístrate para hacer tus pedidos</p>
 
     <form @submit.prevent="handleRegister" class="space-y-4">
       <div class="grid grid-cols-2 gap-3">
@@ -29,7 +29,7 @@
           :error="errors.phone"
           :disabled="loading"
         />
-        <p class="text-xs text-gray-500 mt-1">Formato: +52 seguido de 10 dígitos</p>
+        <p class="text-xs text-line/70 mt-1">Formato: +52 seguido de 10 dígitos</p>
       </div>
       <AppInput
         v-model="form.email"
@@ -45,9 +45,13 @@
       </AppButton>
     </form>
 
-    <p class="text-center text-sm text-gray-400 mt-6">
+    <p class="text-center text-sm text-line mt-6">
       ¿Ya tienes cuenta?
-      <RouterLink to="/login" class="text-blue-400 hover:text-blue-300 font-medium">Inicia sesión</RouterLink>
+      <RouterLink to="/login" class="text-brand hover:text-brand/80 font-medium">Inicia sesión</RouterLink>
+    </p>
+    <p class="text-center text-sm text-line mt-2">
+      ¿Solo quieres saber cuánto cuesta?
+      <RouterLink to="/quote" class="text-brand hover:text-brand/80 font-medium">Cotiza sin cuenta</RouterLink>
     </p>
   </div>
 </template>

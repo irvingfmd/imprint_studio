@@ -1,7 +1,7 @@
 <template>
-  <div class="bg-gray-800 rounded-2xl border border-gray-700 p-8">
+  <div class="bg-surface rounded-2xl border border-line/20 p-8">
     <h2 class="text-xl font-semibold text-white mb-1">Iniciar sesión</h2>
-    <p class="text-gray-400 text-sm mb-6">Ingresa tu número de WhatsApp con código de país</p>
+    <p class="text-line text-sm mb-6">Ingresa tu número de WhatsApp con código de país</p>
 
     <!-- Aviso post-registro -->
     <AppAlert v-if="registeredMessage" :message="registeredMessage" variant="success" class="mb-4" />
@@ -15,8 +15,8 @@
         :error="errors.phone"
         :disabled="loading"
       />
-      <p class="text-xs text-gray-500 -mt-2">
-        Formato internacional: <span class="text-gray-400">+52 seguido de 10 dígitos</span>
+      <p class="text-xs text-line/70 -mt-2">
+        Formato internacional: <span class="text-line">+52 seguido de 10 dígitos</span>
       </p>
       <AppAlert :message="errorMessage" />
       <AppButton type="submit" size="lg" class="w-full" :loading="loading">
@@ -24,9 +24,13 @@
       </AppButton>
     </form>
 
-    <p class="text-center text-sm text-gray-400 mt-6">
+    <p class="text-center text-sm text-line mt-6">
       ¿No tienes cuenta?
-      <RouterLink to="/register" class="text-blue-400 hover:text-blue-300 font-medium">Regístrate aquí</RouterLink>
+      <RouterLink to="/register" class="text-brand hover:text-brand/80 font-medium">Regístrate aquí</RouterLink>
+    </p>
+    <p class="text-center text-sm text-line mt-2">
+      ¿Solo quieres saber cuánto cuesta?
+      <RouterLink to="/quote" class="text-brand hover:text-brand/80 font-medium">Cotiza sin cuenta</RouterLink>
     </p>
   </div>
 </template>
