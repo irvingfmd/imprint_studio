@@ -256,6 +256,43 @@ class TestOrderFileListUpload:
         )
         assert resp.status_code == 403
 
+    def test_binary_stl_upload_generates_auto_quote(self, auth_client, customer, tmp_path, settings):
+        # Cubre el flujo real de subida binaria (no el atajo de file_url que
+        # usan los demás tests) contra el refactor que movió _try_auto_quote
+        # de views.py a OrderService.try_auto_quote.
+        import io
+        import struct
+
+        from apps.configuration.models import BusinessConfig
+
+        settings.MEDIA_ROOT = tmp_path
+        BusinessConfig.objects.create(
+            material_cost_per_kg="25.00",
+            electricity_rate_kwh="2.0000",
+            labor_cost_per_hour="15.00",
+            post_processing_cost_per_gram="0.05",
+            packaging_cost="2.00",
+            failure_percentage="10.00",
+            profit_margin_percentage="30.00",
+            urgent_multiplier="1.30",
+            express_multiplier="1.50",
+            full_payment_discount_percentage="5.00",
+            deposit_deadline_hours=48,
+            balance_deadline_days=7,
+        )
+        order = _make_order_via_service(customer)
+
+        header = b"\x00" * 80
+        triangle = struct.pack("<12f", 0, 0, 1, 0, 0, 0, 10, 0, 0, 0, 10, 0) + struct.pack("<H", 0)
+        stl_bytes = header + struct.pack("<I", 1) + triangle
+        fake_file = io.BytesIO(stl_bytes)
+        fake_file.name = "pieza.stl"
+
+        resp = auth_client.post(files_url(order.id), {"file": fake_file}, format="multipart")
+
+        assert resp.status_code == 201
+        assert "auto_quote" in resp.data["data"]
+
 
 @pytest.mark.django_db
 class TestAdminOrderList:
@@ -363,3 +400,31 @@ class TestAdminDashboard:
     def test_customer_at_dashboard_returns_403(self, auth_client):
         resp = auth_client.get(DASHBOARD_URL)
         assert resp.status_code == 403
+
+    def test_monthly_revenue_excluye_pagos_eliminados(self, admin_client, customer):
+        from decimal import Decimal
+
+        from apps.payments.models import Payment, PaymentMethod, PaymentStatus, PaymentType
+
+        order = _make_order_via_service(customer)
+        Payment.objects.create(
+            order=order,
+            amount=Decimal("100.00"),
+            payment_type=PaymentType.DEPOSIT,
+            payment_method=PaymentMethod.BANK_TRANSFER,
+            payment_status=PaymentStatus.CONFIRMED,
+        )
+        deleted_payment = Payment.objects.create(
+            order=order,
+            amount=Decimal("500.00"),
+            payment_type=PaymentType.DEPOSIT,
+            payment_method=PaymentMethod.BANK_TRANSFER,
+            payment_status=PaymentStatus.CONFIRMED,
+        )
+        deleted_payment.is_deleted = True
+        deleted_payment.save(update_fields=["is_deleted"])
+
+        resp = admin_client.get(DASHBOARD_URL)
+
+        assert resp.status_code == 200
+        assert Decimal(resp.data["data"]["monthly_revenue"]) == Decimal("100.00")

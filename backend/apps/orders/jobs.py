@@ -101,6 +101,8 @@ def remind_pending_deposits() -> None:
     Envía recordatorio a clientes con anticipo pendiente a 24h de vencerse.
     Solo notifica una vez por pedido (verifica que no se haya enviado antes).
     """
+    from django.db import IntegrityError, transaction
+
     from apps.configuration.selectors import get_active_business_config
     from apps.notifications.services import NotificationService
     from apps.orders.models import EventType, Order, OrderEvent, OrderStatus
@@ -141,18 +143,30 @@ def remind_pending_deposits() -> None:
         if already_reminded:
             continue
 
+        # Se reclama el envío ANTES de notificar (constraint
+        # unique_deposit_reminder_per_order) — es la defensa real contra el
+        # envío duplicado cuando el scheduler corre en más de un worker de
+        # gunicorn a la vez; el chequeo already_reminded de arriba solo cubre
+        # el caso común, no la carrera. Si el envío falla después, se borra
+        # el reclamo para que la siguiente corrida (6h) reintente.
+        try:
+            with transaction.atomic():
+                event = OrderEvent.objects.create(
+                    order=order,
+                    event_type=EventType.DEPOSIT_REMINDER,
+                    event_description="Recordatorio de anticipo enviado automáticamente.",
+                    metadata={"hours_remaining": reminder_hours},
+                    created_by=None,
+                )
+        except IntegrityError:
+            continue
+
         try:
             NotificationService.notify_deposit_reminder(order, reminder_hours)
-            OrderEvent.objects.create(
-                order=order,
-                event_type=EventType.DEPOSIT_REMINDER,
-                event_description="Recordatorio de anticipo enviado automáticamente.",
-                metadata={"hours_remaining": reminder_hours},
-                created_by=None,
-            )
             sent += 1
         except Exception as exc:
             logger.error("Error al enviar recordatorio para pedido %s: %s", order.id, exc)
+            event.delete()
 
     if sent:
         logger.info("Scheduler: %d recordatorio(s) de anticipo enviado(s).", sent)

@@ -42,7 +42,10 @@ class OrderService:
 
         from apps.notifications.services import NotificationService
 
-        NotificationService.notify_admin_new_order(order)
+        # on_commit: la notificación (HTTP a WhatsApp / SMTP) no debe
+        # mantener la transacción de base de datos abierta esperando una
+        # llamada externa — se dispara solo si el commit tiene éxito.
+        transaction.on_commit(lambda: NotificationService.notify_admin_new_order(order))
 
         return order
 
@@ -123,6 +126,58 @@ class OrderService:
         )
 
         return request_file
+
+    @staticmethod
+    def try_auto_quote(order: Order, filename: str, file_bytes: bytes, user):
+        """
+        Si el archivo es un STL y el pedido no tiene cotización activa,
+        genera una auto-cotización a partir del volumen estimado.
+
+        Solo se traga errores esperados de un STL inválido/corrupto/no
+        soportado (el admin cotiza manualmente en ese caso) — cualquier
+        otro error se propaga, no se silencia como si fuera lo mismo.
+        """
+        if not filename.lower().endswith(".stl"):
+            return None
+
+        from apps.quotes.models import Quote, QuoteStatus
+
+        if Quote.objects.filter(order=order, quote_status=QuoteStatus.PENDING, is_deleted=False).exists():
+            return None
+
+        import logging
+        from decimal import Decimal
+
+        from apps.quotes.services import QuoteService
+        from apps.quotes.stl_service import estimate_from_stl
+
+        logger = logging.getLogger(__name__)
+
+        try:
+            estimate = estimate_from_stl(file_bytes)
+        except ValueError as exc:
+            # STL inválido, corrupto, en formato ASCII, o demasiado grande —
+            # casos esperados que ya reporta stl_service.py con un mensaje
+            # claro. No es un bug, solo no se puede auto-cotizar este archivo.
+            logger.info("No se pudo auto-cotizar el pedido %s: %s", order.id, exc)
+            return None
+
+        quote = QuoteService.create_quote(
+            order=order,
+            weight_grams=estimate["estimated_weight_grams"],
+            print_time_hours=estimate["estimated_print_time_hours"],
+            shipping_cost=Decimal("0.00"),
+            created_by=user,
+        )
+        logger.info(
+            "Auto-cotización %s generada para pedido %s (vol=%.1f cm³, peso=%.1fg, tiempo=%.1fh)",
+            quote.id,
+            order.id,
+            estimate["volume_cm3"],
+            estimate["estimated_weight_grams"],
+            estimate["estimated_print_time_hours"],
+        )
+        return quote
 
 
 class InternalNoteService:

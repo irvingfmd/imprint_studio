@@ -10,7 +10,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 
 from apps.orders.selectors import get_order_by_id
-from core.permissions import IsAdmin
+from core.permissions import IsAdmin, is_owner_or_admin
 from core.responses import created_response, error_response, success_response
 
 from . import selectors, services
@@ -26,7 +26,7 @@ class OrderReviewView(APIView):
         order = get_order_by_id(str(order_id))
         if not order:
             return error_response("Order not found", status_code=status.HTTP_404_NOT_FOUND)
-        if order.customer_id != request.user.id and not request.user.is_admin:
+        if not is_owner_or_admin(request, order):
             return error_response("Permission denied", status_code=status.HTTP_403_FORBIDDEN)
 
         review = selectors.get_review_for_order(str(order_id))
@@ -63,10 +63,6 @@ class OrderReviewView(APIView):
             data=ReviewSerializer(review).data,
             message="Review created",
         )
-
-
-class CreateReviewView(OrderReviewView):
-    """Alias de compatibilidad — usar OrderReviewView."""
 
 
 class AdminReviewListView(APIView):

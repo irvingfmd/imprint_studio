@@ -22,6 +22,11 @@ class DiscountService:
         except DiscountCode.DoesNotExist:
             raise ValueError("Código de descuento no encontrado.")
 
+        return DiscountService._check_discount(discount, order_total)
+
+    @staticmethod
+    def _check_discount(discount: DiscountCode, order_total: Decimal) -> DiscountCode:
+        """Aplica las reglas de validez sobre una instancia ya obtenida."""
         if not discount.is_active:
             raise ValueError("Este código de descuento ya no está activo.")
 
@@ -57,8 +62,26 @@ class DiscountService:
     def apply_discount(
         code: str, order: Order, customer: User, order_total: Decimal
     ) -> Decimal:
-        """Aplica un descuento: valida, crea redemption, incrementa usos."""
-        discount = DiscountService.validate_code(code, order_total)
+        """
+        Aplica un descuento: valida, crea redemption, incrementa usos.
+
+        NOTA: ningún flujo de cotización/pago llama hoy a este método — el
+        cliente no tiene forma de canjear un código todavía (solo existe
+        `ValidateDiscountCodeView`, que valida sin aplicar). Conectarlo a un
+        flujo real de checkout requiere decidir en qué paso se captura el
+        código y si se puede combinar con el descuento por pago completo —
+        eso es una decisión de producto, no algo para inventar aquí. Se deja
+        el bloqueo de fila abajo para que, cuando se conecte, no queden dos
+        canjes concurrentes rebasando `max_uses`.
+        """
+        # select_for_update: dos canjes casi simultáneos del mismo código,
+        # cerca del límite de usos, no deben poder pasar ambos la validación
+        # y rebasar max_uses.
+        try:
+            discount = DiscountCode.objects.select_for_update().get(code=code.upper())
+        except DiscountCode.DoesNotExist:
+            raise ValueError("Código de descuento no encontrado.")
+        discount = DiscountService._check_discount(discount, order_total)
         discount_amount = DiscountService.calculate_discount(discount, order_total)
 
         DiscountRedemption.objects.create(

@@ -2,16 +2,17 @@
 Vistas para la app orders.
 """
 
-import os
 import uuid
 
 from django.conf import settings as django_settings
+from django.core.files.storage import default_storage
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 
-from core.permissions import IsAdmin
+from core.permissions import IsAdmin, is_owner_or_admin
 from core.responses import created_response, error_response, success_response
+from core.uploads import validate_upload
 
 from . import selectors, services
 from .serializers import (
@@ -70,7 +71,7 @@ class OrderDetailView(APIView):
         if not order:
             return error_response("Order not found", status_code=status.HTTP_404_NOT_FOUND)
 
-        if order.customer_id != request.user.id and not request.user.is_admin:
+        if not is_owner_or_admin(request, order):
             return error_response("Permission denied", status_code=status.HTTP_403_FORBIDDEN)
 
         serializer = OrderDetailSerializer(order)
@@ -166,11 +167,11 @@ class OrderFileListUploadView(APIView):
         order = selectors.get_order_by_id(str(order_id))
         if not order:
             return error_response("Order not found", status_code=status.HTTP_404_NOT_FOUND)
-        if order.customer_id != request.user.id and not request.user.is_admin:
+        if not is_owner_or_admin(request, order):
             return error_response("Permission denied", status_code=status.HTTP_403_FORBIDDEN)
 
         files = selectors.get_files_for_order(str(order_id))
-        serializer = RequestFileSerializer(files, many=True)
+        serializer = RequestFileSerializer(files, many=True, context={"request": request})
         return success_response(
             data={"results": serializer.data},
             message="Files retrieved",
@@ -180,37 +181,22 @@ class OrderFileListUploadView(APIView):
         order = selectors.get_order_by_id(str(order_id))
         if not order:
             return error_response("Order not found", status_code=status.HTTP_404_NOT_FOUND)
-        if order.customer_id != request.user.id and not request.user.is_admin:
+        if not is_owner_or_admin(request, order):
             return error_response("Permission denied", status_code=status.HTTP_403_FORBIDDEN)
 
         uploaded_file = request.FILES.get("file")
 
         if uploaded_file:
-            max_file_size = 20 * 1024 * 1024  # 20 MB
-            if uploaded_file.size > max_file_size:
-                return error_response(
-                    "El archivo no puede superar los 20 MB.",
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                )
-
-            ext = os.path.splitext(uploaded_file.name)[1].lower()
             allowed_extensions = {".stl", ".obj", ".3mf", ".jpg", ".jpeg", ".png", ".webp"}
-            if ext not in allowed_extensions:
-                return error_response(
-                    "Formato no permitido. Usa STL, OBJ, 3MF, JPG, PNG o WEBP.",
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                )
+            error = validate_upload(uploaded_file, allowed_extensions, max_size_bytes=20 * 1024 * 1024)
+            if error:
+                return error_response(error, status_code=status.HTTP_400_BAD_REQUEST)
 
             file_type = request.data.get("file_type", "REFERENCE")
+            ext = "." + uploaded_file.name.rsplit(".", 1)[-1].lower()
             safe_name = f"{uuid.uuid4().hex}{ext}"
-            dest_dir = os.path.join(django_settings.MEDIA_ROOT, "orders", str(order_id))
-            os.makedirs(dest_dir, exist_ok=True)
-            dest_path = os.path.join(dest_dir, safe_name)
-            with open(dest_path, "wb") as f:
-                for chunk in uploaded_file.chunks():
-                    f.write(chunk)
-
-            file_url = f"{django_settings.MEDIA_URL}orders/{order_id}/{safe_name}"
+            save_path = default_storage.save(f"orders/{order_id}/{safe_name}", uploaded_file)
+            file_url = request.build_absolute_uri(django_settings.MEDIA_URL + save_path)
 
             req_file = services.OrderService.upload_file(
                 order=order,
@@ -222,7 +208,14 @@ class OrderFileListUploadView(APIView):
                 user=request.user,
             )
 
-            auto_quote = _try_auto_quote(order, dest_path, request.user)
+            auto_quote = None
+            if ext == ".stl":
+                with default_storage.open(save_path, "rb") as f:
+                    file_bytes = f.read()
+                auto_quote = services.OrderService.try_auto_quote(
+                    order, uploaded_file.name, file_bytes, request.user
+                )
+
             response_data: dict = {"id": str(req_file.id), "file_type": req_file.file_type}
             if auto_quote:
                 response_data["auto_quote"] = {
@@ -402,7 +395,7 @@ class AdminDashboardView(APIView):
         pending_payments = Payment.objects.filter(payment_status=PaymentStatus.PENDING, is_deleted=False).count()
 
         monthly_revenue = Payment.objects.filter(
-            payment_status=PaymentStatus.CONFIRMED, created_at__gte=first_of_month
+            payment_status=PaymentStatus.CONFIRMED, created_at__gte=first_of_month, is_deleted=False
         ).exclude(payment_type="REFUND").aggregate(total=Sum("amount"))["total"] or Decimal("0")
 
         # --- Ingresos por mes (últimos 6 meses) ---
@@ -410,6 +403,7 @@ class AdminDashboardView(APIView):
             Payment.objects.filter(
                 payment_status=PaymentStatus.CONFIRMED,
                 created_at__gte=six_months_ago,
+                is_deleted=False,
             )
             .exclude(payment_type="REFUND")
             .annotate(month=TruncMonth("created_at"))
@@ -516,51 +510,3 @@ class AdminExportOrdersCSVView(APIView):
                 o.created_at.strftime("%Y-%m-%d %H:%M"),
             ])
         return response
-
-
-def _try_auto_quote(order, file_path: str, user):  # noqa: F821
-    """
-    Si el archivo es STL y el pedido no tiene cotización activa, genera una auto-cotización.
-    Errores de análisis se tragan — el admin puede cotizar manualmente.
-    """
-    if not file_path.lower().endswith(".stl"):
-        return None
-
-    from apps.quotes.models import Quote, QuoteStatus
-
-    if Quote.objects.filter(order=order, quote_status=QuoteStatus.PENDING, is_deleted=False).exists():
-        return None
-
-    import logging
-
-    logger = logging.getLogger(__name__)
-
-    try:
-        with open(file_path, "rb") as f:
-            data = f.read()
-
-        from decimal import Decimal
-
-        from apps.quotes.services import QuoteService
-        from apps.quotes.stl_service import estimate_from_stl
-
-        estimate = estimate_from_stl(data)
-        quote = QuoteService.create_quote(
-            order=order,
-            weight_grams=estimate["estimated_weight_grams"],
-            print_time_hours=estimate["estimated_print_time_hours"],
-            shipping_cost=Decimal("0.00"),
-            created_by=user,
-        )
-        logger.info(
-            "Auto-cotización %s generada para pedido %s (vol=%.1f cm³, peso=%.1fg, tiempo=%.1fh)",
-            quote.id,
-            order.id,
-            estimate["volume_cm3"],
-            estimate["estimated_weight_grams"],
-            estimate["estimated_print_time_hours"],
-        )
-        return quote
-    except Exception as exc:
-        logger.warning("No se pudo generar auto-cotización para pedido %s: %s", order.id, exc)
-        return None

@@ -10,8 +10,8 @@ import pytest
 from django.utils import timezone
 
 from apps.configuration.models import BusinessConfig
-from apps.orders.jobs import cancel_expired_deposits, expire_pending_quotes
-from apps.orders.models import Order, OrderStatus, RequestType
+from apps.orders.jobs import cancel_expired_deposits, expire_pending_quotes, remind_pending_deposits
+from apps.orders.models import EventType, Order, OrderEvent, OrderStatus, RequestType
 from apps.production.models import ProductionHistory
 
 
@@ -207,6 +207,134 @@ class TestCancelExpiredDeposits:
 
         order.refresh_from_db()
         assert order.status == OrderStatus.PENDING_DEPOSIT
+
+
+@pytest.mark.django_db
+class TestRemindPendingDeposits:
+    """
+    business_config trae deposit_deadline_hours=72 — el recordatorio se
+    dispara a reminder_hours=24 antes del vencimiento, es decir, cuando ya
+    pasaron 72-24=48h desde que el pedido entró a PENDING_DEPOSIT.
+    """
+
+    def test_sends_reminder_past_threshold(self, customer, admin_user):
+        order = _make_pending_deposit_order(customer)
+        _register_transition(order, admin_user, hours_ago=49)
+
+        remind_pending_deposits()
+
+        assert OrderEvent.objects.filter(order=order, event_type=EventType.DEPOSIT_REMINDER).exists()
+
+    def test_does_not_remind_before_threshold(self, customer, admin_user):
+        order = _make_pending_deposit_order(customer)
+        _register_transition(order, admin_user, hours_ago=40)
+
+        remind_pending_deposits()
+
+        assert not OrderEvent.objects.filter(order=order, event_type=EventType.DEPOSIT_REMINDER).exists()
+
+    def test_does_not_remind_at_threshold_boundary(self, customer, admin_user):
+        """47h59m no llega a las 48h de umbral (72h plazo - 24h de aviso)."""
+        order = _make_pending_deposit_order(customer)
+        entry = ProductionHistory.objects.create(
+            order=order,
+            previous_status=OrderStatus.APPROVED,
+            new_status=OrderStatus.PENDING_DEPOSIT,
+            changed_by=admin_user,
+        )
+        ProductionHistory.objects.filter(pk=entry.pk).update(
+            changed_at=timezone.now() - timedelta(hours=47, minutes=59)
+        )
+
+        remind_pending_deposits()
+
+        assert not OrderEvent.objects.filter(order=order, event_type=EventType.DEPOSIT_REMINDER).exists()
+
+    def test_does_not_send_reminder_twice(self, customer, admin_user):
+        """Ya avisado una vez, no debe volver a crear el evento en una segunda corrida."""
+        order = _make_pending_deposit_order(customer)
+        _register_transition(order, admin_user, hours_ago=49)
+
+        remind_pending_deposits()
+        remind_pending_deposits()
+
+        assert OrderEvent.objects.filter(order=order, event_type=EventType.DEPOSIT_REMINDER).count() == 1
+
+    def test_constraint_impide_eventos_duplicados(self, customer, admin_user):
+        """Defensa real contra el envío duplicado entre workers concurrentes de gunicorn."""
+        from django.db import IntegrityError
+
+        order = _make_pending_deposit_order(customer)
+        OrderEvent.objects.create(
+            order=order,
+            event_type=EventType.DEPOSIT_REMINDER,
+            event_description="Primer recordatorio",
+            created_by=None,
+        )
+        with pytest.raises(IntegrityError):
+            OrderEvent.objects.create(
+                order=order,
+                event_type=EventType.DEPOSIT_REMINDER,
+                event_description="Recordatorio duplicado — otro worker",
+                created_by=None,
+            )
+
+    def test_reintenta_en_la_siguiente_corrida_si_falla_el_envio(self, customer, admin_user, monkeypatch):
+        """Si notify_deposit_reminder falla, no debe quedar marcado como enviado."""
+        from apps.notifications.services import NotificationService
+
+        order = _make_pending_deposit_order(customer)
+        _register_transition(order, admin_user, hours_ago=49)
+
+        monkeypatch.setattr(
+            NotificationService,
+            "notify_deposit_reminder",
+            classmethod(lambda cls, *a, **kw: (_ for _ in ()).throw(RuntimeError("WhatsApp caído"))),
+        )
+        remind_pending_deposits()
+        assert not OrderEvent.objects.filter(order=order, event_type=EventType.DEPOSIT_REMINDER).exists()
+
+        monkeypatch.undo()
+        remind_pending_deposits()
+        assert OrderEvent.objects.filter(order=order, event_type=EventType.DEPOSIT_REMINDER).exists()
+
+    def test_no_reminder_when_deadline_shorter_than_reminder_window(self, customer, admin_user, business_config):
+        """Si deposit_deadline_hours <= 24 (la ventana de aviso), el job no hace nada."""
+        business_config.deposit_deadline_hours = 24
+        business_config.save()
+
+        order = _make_pending_deposit_order(customer)
+        _register_transition(order, admin_user, hours_ago=100)
+
+        remind_pending_deposits()
+
+        assert not OrderEvent.objects.filter(order=order, event_type=EventType.DEPOSIT_REMINDER).exists()
+
+    def test_ignores_orders_in_other_statuses(self, customer, admin_user):
+        order = Order.objects.create(
+            customer=customer,
+            request_type=RequestType.REFERENCE,
+            title="Pedido PRINTING",
+            description="Test",
+            quantity=1,
+            priority="NORMAL",
+            status=OrderStatus.PRINTING,
+        )
+
+        remind_pending_deposits()
+
+        assert not OrderEvent.objects.filter(order=order, event_type=EventType.DEPOSIT_REMINDER).exists()
+
+    def test_does_nothing_without_active_config(self, customer, admin_user, business_config):
+        business_config.is_active = False
+        business_config.save()
+
+        order = _make_pending_deposit_order(customer)
+        _register_transition(order, admin_user, hours_ago=80)
+
+        remind_pending_deposits()
+
+        assert not OrderEvent.objects.filter(order=order, event_type=EventType.DEPOSIT_REMINDER).exists()
 
 
 @pytest.mark.django_db

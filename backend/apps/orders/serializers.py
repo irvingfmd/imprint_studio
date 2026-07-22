@@ -5,6 +5,8 @@ Serializers para la app orders.
 from django.core.exceptions import ObjectDoesNotExist
 from rest_framework import serializers
 
+from core.media_access import build_file_download_url
+
 from .models import DeliveryMethod, FileType, InternalNote, Order, OrderPriority, RequestFile, RequestType
 
 
@@ -97,6 +99,15 @@ class OrderCreateSerializer(serializers.Serializer):
 
 
 class RequestFileSerializer(serializers.ModelSerializer):
+    """
+    `file_url` se sirve como un enlace de descarga firmado y de corta
+    duración cuando apunta a un archivo local (ver core/media_access.py).
+    Requiere `context={"request": request}` — si falta, retorna la ruta
+    almacenada sin envolver (solo ocurre en tests que no pasan contexto).
+    """
+
+    file_url = serializers.SerializerMethodField()
+
     class Meta:
         model = RequestFile
         fields = [
@@ -108,6 +119,12 @@ class RequestFileSerializer(serializers.ModelSerializer):
             "file_size_bytes",
             "uploaded_at",
         ]
+
+    def get_file_url(self, obj: RequestFile) -> str:
+        request = self.context.get("request")
+        if request is None:
+            return obj.file_url
+        return build_file_download_url(obj.file_url, request)
 
 
 class RequestFileUploadSerializer(serializers.Serializer):

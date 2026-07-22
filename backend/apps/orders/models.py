@@ -285,6 +285,16 @@ class OrderEvent(models.Model):
             models.Index(fields=["created_at"]),
             models.Index(fields=["order", "created_at"]),
         ]
+        constraints = [
+            # Evita recordatorios duplicados cuando el scheduler corre en más
+            # de un worker de gunicorn a la vez (cada worker tiene su propio
+            # BackgroundScheduler, sin coordinación entre ellos).
+            models.UniqueConstraint(
+                fields=["order", "event_type"],
+                condition=models.Q(event_type=EventType.DEPOSIT_REMINDER),
+                name="unique_deposit_reminder_per_order",
+            ),
+        ]
 
     def __str__(self) -> str:
         return f"{self.event_type} — Order {self.order_id}"

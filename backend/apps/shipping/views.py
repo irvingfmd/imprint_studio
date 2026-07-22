@@ -7,7 +7,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 
 from apps.orders.selectors import get_order_by_id
-from core.permissions import IsAdmin
+from core.permissions import IsAdmin, is_owner_or_admin
 from core.responses import created_response, error_response, success_response
 
 from . import selectors, services
@@ -112,7 +112,7 @@ class ShipmentDetailView(APIView):
         shipment = selectors.get_shipment_by_id(str(shipment_id))
         if not shipment:
             return error_response("Shipment not found", status_code=status.HTTP_404_NOT_FOUND)
-        if shipment.order.customer_id != request.user.id and not request.user.is_admin:
+        if not is_owner_or_admin(request, shipment):
             return error_response("Permission denied", status_code=status.HTTP_403_FORBIDDEN)
         serializer = ShipmentSerializer(shipment)
         return success_response(data=serializer.data, message="Shipment retrieved")
