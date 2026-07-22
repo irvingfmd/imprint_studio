@@ -12,16 +12,14 @@ def _make_material(
     name="PLA Blanco",
     material_type=MaterialType.PLA,
     price_per_kg=Decimal("350.00"),
-    stock_grams=Decimal("1000.00"),
-    min_stock_grams=Decimal("200.00"),
+    in_stock=True,
     is_active=True,
 ) -> Material:
     return Material.objects.create(
         name=name,
         material_type=material_type,
         price_per_kg=price_per_kg,
-        stock_grams=stock_grams,
-        min_stock_grams=min_stock_grams,
+        in_stock=in_stock,
         is_active=is_active,
     )
 
@@ -37,13 +35,11 @@ class TestCreateMaterial:
         m = MaterialService.create_material(data)
         assert m.id is not None
         assert m.name == "PETG Negro"
-        assert m.stock_grams == Decimal("0")
 
-    def test_defaults_stock_y_activo(self):
+    def test_defaults_in_stock_y_activo(self):
         data = {"name": "ABS", "material_type": MaterialType.ABS, "price_per_kg": Decimal("300.00")}
         m = MaterialService.create_material(data)
-        assert m.stock_grams == Decimal("0")
-        assert m.min_stock_grams == Decimal("500")
+        assert m.in_stock is True
         assert m.is_active is True
 
     def test_acepta_colores(self):
@@ -51,10 +47,11 @@ class TestCreateMaterial:
             "name": "TPU",
             "material_type": MaterialType.TPU,
             "price_per_kg": Decimal("500.00"),
-            "available_colors": ["Rojo", "Azul"],
+            "available_colors": [{"name": "Rojo", "in_stock": True}, {"name": "Azul", "in_stock": False}],
         }
         m = MaterialService.create_material(data)
-        assert "Rojo" in m.available_colors
+        names = [c["name"] for c in m.available_colors]
+        assert "Rojo" in names and "Azul" in names
 
 
 @pytest.mark.django_db
@@ -79,44 +76,64 @@ class TestUpdateMaterial:
 
 
 @pytest.mark.django_db
-class TestAddStock:
-    def test_agrega_gramos(self):
-        m = _make_material(stock_grams=Decimal("500.00"))
-        MaterialService.add_stock(m, Decimal("250.00"))
+class TestSetMaterialStock:
+    def test_marca_material_como_agotado(self):
+        m = _make_material(in_stock=True)
+        MaterialService.set_material_stock(m, False)
         m.refresh_from_db()
-        assert m.stock_grams == Decimal("750.00")
+        assert m.in_stock is False
 
-    def test_agrega_desde_cero(self):
-        m = _make_material(stock_grams=Decimal("0.00"))
-        MaterialService.add_stock(m, Decimal("1000.00"))
+    def test_marca_material_como_disponible_de_nuevo(self):
+        m = _make_material(in_stock=False)
+        MaterialService.set_material_stock(m, True)
         m.refresh_from_db()
-        assert m.stock_grams == Decimal("1000.00")
+        assert m.in_stock is True
 
 
 @pytest.mark.django_db
-class TestDeductStock:
-    def test_descuenta_gramos(self):
-        m = _make_material(stock_grams=Decimal("500.00"))
-        MaterialService.deduct_stock(m, Decimal("200.00"))
-        m.refresh_from_db()
-        assert m.stock_grams == Decimal("300.00")
+class TestSetColorStock:
+    def _make_material_with_colors(self) -> Material:
+        m = _make_material()
+        m.available_colors = [
+            {"name": "Negro", "in_stock": True},
+            {"name": "Blanco", "in_stock": True},
+        ]
+        m.save(update_fields=["available_colors"])
+        return m
 
-    def test_descuento_exacto_del_stock(self):
-        m = _make_material(stock_grams=Decimal("500.00"))
-        MaterialService.deduct_stock(m, Decimal("500.00"))
+    def test_marca_color_como_agotado(self):
+        m = self._make_material_with_colors()
+        MaterialService.set_color_stock(m, "Negro", False)
         m.refresh_from_db()
-        assert m.stock_grams == Decimal("0.00")
+        negro = next(c for c in m.available_colors if c["name"] == "Negro")
+        assert negro["in_stock"] is False
 
-    def test_stock_insuficiente_lanza_error(self):
-        m = _make_material(stock_grams=Decimal("100.00"))
-        with pytest.raises(ValueError, match="insuficiente"):
-            MaterialService.deduct_stock(m, Decimal("200.00"))
-
-    def test_stock_insuficiente_no_modifica_bd(self):
-        m = _make_material(stock_grams=Decimal("100.00"))
-        try:
-            MaterialService.deduct_stock(m, Decimal("999.00"))
-        except ValueError:
-            pass
+    def test_no_toca_los_demas_colores(self):
+        m = self._make_material_with_colors()
+        MaterialService.set_color_stock(m, "Negro", False)
         m.refresh_from_db()
-        assert m.stock_grams == Decimal("100.00")
+        blanco = next(c for c in m.available_colors if c["name"] == "Blanco")
+        assert blanco["in_stock"] is True
+
+    def test_marca_color_como_disponible_de_nuevo(self):
+        m = self._make_material_with_colors()
+        MaterialService.set_color_stock(m, "Negro", False)
+        MaterialService.set_color_stock(m, "Negro", True)
+        m.refresh_from_db()
+        negro = next(c for c in m.available_colors if c["name"] == "Negro")
+        assert negro["in_stock"] is True
+
+    def test_color_inexistente_lanza_error(self):
+        m = self._make_material_with_colors()
+        with pytest.raises(ValueError, match="no está en la lista"):
+            MaterialService.set_color_stock(m, "Verde", False)
+
+    def test_entrada_malformada_no_lanza_keyerror(self):
+        """Un elemento sin 'name' (dato heredado/editado a mano) no debe tronar con 500."""
+        m = self._make_material_with_colors()
+        m.available_colors = [{"in_stock": True}, {"name": "Negro", "in_stock": True}]
+        m.save(update_fields=["available_colors"])
+        MaterialService.set_color_stock(m, "Negro", False)
+        m.refresh_from_db()
+        negro = next(c for c in m.available_colors if c.get("name") == "Negro")
+        assert negro["in_stock"] is False

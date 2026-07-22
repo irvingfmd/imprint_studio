@@ -20,8 +20,15 @@ class MaterialType(models.TextChoices):
 
 class Material(models.Model):
     """
-    Material de impresión 3D con inventario de stock.
-    available_colors es un JSONField con lista de strings.
+    Catálogo de materiales de impresión 3D — a propósito sin inventario en
+    gramos (decisión explícita: sin báscula digital, llevar el peso exacto
+    por material/color no era realista ni útil). Solo responde "¿qué tengo
+    disponible ahora mismo?", con dos niveles de disponible/agotado:
+
+    - in_stock: el material en general (ej. ya no queda nada de PETG Bambu).
+    - available_colors: JSONField con lista de objetos
+      {"name": str, "in_stock": bool} — cada color se marca disponible o
+      agotado por separado.
     """
 
     id = models.UUIDField(
@@ -38,8 +45,7 @@ class Material(models.Model):
     brand = models.CharField(max_length=100, blank=True, default="")
     available_colors = models.JSONField(default=list)
     price_per_kg = models.DecimalField(max_digits=10, decimal_places=2)
-    stock_grams = models.DecimalField(max_digits=10, decimal_places=2, default=0)
-    min_stock_grams = models.DecimalField(max_digits=10, decimal_places=2, default=500)
+    in_stock = models.BooleanField(default=True)
     is_active = models.BooleanField(default=True)
 
     created_at = models.DateTimeField(auto_now_add=True)

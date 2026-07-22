@@ -9,6 +9,11 @@ from rest_framework import serializers
 from .models import Material, MaterialType
 
 
+class ColorEntrySerializer(serializers.Serializer):
+    name = serializers.CharField(max_length=50)
+    in_stock = serializers.BooleanField(default=True)
+
+
 class MaterialSerializer(serializers.ModelSerializer):
     class Meta:
         model = Material
@@ -19,8 +24,7 @@ class MaterialSerializer(serializers.ModelSerializer):
             "brand",
             "available_colors",
             "price_per_kg",
-            "stock_grams",
-            "min_stock_grams",
+            "in_stock",
             "is_active",
             "created_at",
             "updated_at",
@@ -45,17 +49,19 @@ class CreateUpdateMaterialSerializer(serializers.Serializer):
     material_type = serializers.ChoiceField(choices=MaterialType.choices)
     brand = serializers.CharField(max_length=100, required=False, default="", allow_blank=True)
     available_colors = serializers.ListField(
-        child=serializers.CharField(max_length=50),
+        child=ColorEntrySerializer(),
         required=False,
         default=list,
     )
     price_per_kg = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=Decimal("0.01"))
-    stock_grams = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=Decimal("0"), required=False, default=Decimal("0"))
-    min_stock_grams = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=Decimal("0"), required=False, default=Decimal("500"))
+    in_stock = serializers.BooleanField(default=True)
     is_active = serializers.BooleanField(default=True)
 
 
-class StockAdjustmentSerializer(serializers.Serializer):
-    OPERATIONS = [("add", "Add"), ("deduct", "Deduct")]
-    grams = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=Decimal("0.01"))
-    operation = serializers.ChoiceField(choices=OPERATIONS)
+class ToggleColorStockSerializer(serializers.Serializer):
+    name = serializers.CharField(max_length=50)
+    in_stock = serializers.BooleanField()
+
+
+class ToggleMaterialStockSerializer(serializers.Serializer):
+    in_stock = serializers.BooleanField()

@@ -14,7 +14,8 @@ from .serializers import (
     CreateUpdateMaterialSerializer,
     MaterialSerializer,
     PublicMaterialSerializer,
-    StockAdjustmentSerializer,
+    ToggleColorStockSerializer,
+    ToggleMaterialStockSerializer,
 )
 
 
@@ -39,8 +40,8 @@ class AdminMaterialListCreateView(APIView):
 
     def get(self, request):
         active_only = request.query_params.get("active_only") == "true"
-        low_stock = request.query_params.get("low_stock") == "true"
-        materials = selectors.get_all_materials(active_only=active_only, low_stock=low_stock)
+        in_stock_only = request.query_params.get("in_stock_only") == "true"
+        materials = selectors.get_all_materials(active_only=active_only, in_stock_only=in_stock_only)
         serializer = MaterialSerializer(materials, many=True)
         return success_response(
             data={"count": materials.count(), "results": serializer.data},
@@ -90,29 +91,45 @@ class AdminMaterialDetailView(APIView):
         return success_response(data={}, message="Material deleted")
 
 
-class AdminStockAdjustmentView(APIView):
-    """Ajusta el stock de un material (agregar o descontar). Solo admin."""
+class AdminMaterialStockView(APIView):
+    """Marca el material completo como disponible o agotado. Solo admin."""
 
     permission_classes = [IsAuthenticated, IsAdmin]
 
-    def post(self, request, material_id):
+    def patch(self, request, material_id):
         material = selectors.get_material_by_id(str(material_id))
         if not material:
             return error_response("Material not found", status_code=status.HTTP_404_NOT_FOUND)
 
-        serializer = StockAdjustmentSerializer(data=request.data)
+        serializer = ToggleMaterialStockSerializer(data=request.data)
+        if not serializer.is_valid():
+            return error_response("Validation error", errors=serializer.errors)
+
+        material = services.MaterialService.set_material_stock(material, serializer.validated_data["in_stock"])
+        return success_response(data=MaterialSerializer(material).data, message="Material stock updated")
+
+
+class AdminMaterialColorStockView(APIView):
+    """Marca un color existente como disponible o agotado. Solo admin."""
+
+    permission_classes = [IsAuthenticated, IsAdmin]
+
+    def patch(self, request, material_id):
+        material = selectors.get_material_by_id(str(material_id))
+        if not material:
+            return error_response("Material not found", status_code=status.HTTP_404_NOT_FOUND)
+
+        serializer = ToggleColorStockSerializer(data=request.data)
         if not serializer.is_valid():
             return error_response("Validation error", errors=serializer.errors)
 
         try:
-            if serializer.validated_data["operation"] == "add":
-                material = services.MaterialService.add_stock(material, serializer.validated_data["grams"])
-            else:
-                material = services.MaterialService.deduct_stock(material, serializer.validated_data["grams"])
+            material = services.MaterialService.set_color_stock(
+                material,
+                serializer.validated_data["name"],
+                serializer.validated_data["in_stock"],
+            )
         except ValueError as e:
             return error_response(str(e), status_code=status.HTTP_400_BAD_REQUEST)
 
-        return success_response(
-            data={"stock_grams": str(material.stock_grams)},
-            message="Stock adjusted",
-        )
+        return success_response(data=MaterialSerializer(material).data, message="Color stock updated")

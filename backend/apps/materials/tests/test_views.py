@@ -19,20 +19,22 @@ def stock_url(pk):
     return f"/api/v1/admin/materials/{pk}/stock/"
 
 
+def color_stock_url(pk):
+    return f"/api/v1/admin/materials/{pk}/colors/"
+
+
 def _make_material(
     name="PLA Blanco",
     material_type=MaterialType.PLA,
     price_per_kg=Decimal("350.00"),
-    stock_grams=Decimal("1000.00"),
-    min_stock_grams=Decimal("200.00"),
+    in_stock=True,
     is_active=True,
 ) -> Material:
     return Material.objects.create(
         name=name,
         material_type=material_type,
         price_per_kg=price_per_kg,
-        stock_grams=stock_grams,
-        min_stock_grams=min_stock_grams,
+        in_stock=in_stock,
         is_active=is_active,
     )
 
@@ -74,10 +76,10 @@ class TestAdminMaterialListCreateView:
         resp = admin_client.get(ADMIN_URL + "?active_only=true")
         assert resp.data["data"]["count"] == 1
 
-    def test_filtro_low_stock(self, admin_client):
-        _make_material(stock_grams=Decimal("50.00"), min_stock_grams=Decimal("200.00"))
-        _make_material(name="OK", stock_grams=Decimal("1000.00"), min_stock_grams=Decimal("200.00"))
-        resp = admin_client.get(ADMIN_URL + "?low_stock=true")
+    def test_filtro_in_stock_only(self, admin_client):
+        _make_material(in_stock=False)
+        _make_material(name="OK", in_stock=True)
+        resp = admin_client.get(ADMIN_URL + "?in_stock_only=true")
         assert resp.data["data"]["count"] == 1
 
     def test_admin_crea_material(self, admin_client):
@@ -85,7 +87,7 @@ class TestAdminMaterialListCreateView:
             "name": "PETG Rojo",
             "material_type": "PETG",
             "price_per_kg": "420.00",
-            "available_colors": ["Rojo"],
+            "available_colors": [{"name": "Rojo", "in_stock": True}],
         }
         resp = admin_client.post(ADMIN_URL, payload, format="json")
         assert resp.status_code == 201
@@ -134,41 +136,70 @@ class TestAdminMaterialDetailView:
 
 
 # ──────────────────────────────────────────────
-# AdminStockAdjustmentView
+# AdminMaterialStockView
 # ──────────────────────────────────────────────
 
 @pytest.mark.django_db
-class TestAdminStockAdjustmentView:
-    def test_agrega_stock(self, admin_client):
-        m = _make_material(stock_grams=Decimal("500.00"))
-        resp = admin_client.post(stock_url(m.id), {"operation": "add", "grams": "250.00"}, format="json")
+class TestAdminMaterialStockView:
+    def test_marca_agotado(self, admin_client):
+        m = _make_material(in_stock=True)
+        resp = admin_client.patch(stock_url(m.id), {"in_stock": False}, format="json")
         assert resp.status_code == 200
         m.refresh_from_db()
-        assert m.stock_grams == Decimal("750.00")
+        assert m.in_stock is False
 
-    def test_descuenta_stock(self, admin_client):
-        m = _make_material(stock_grams=Decimal("500.00"))
-        resp = admin_client.post(stock_url(m.id), {"operation": "deduct", "grams": "200.00"}, format="json")
+    def test_marca_disponible(self, admin_client):
+        m = _make_material(in_stock=False)
+        resp = admin_client.patch(stock_url(m.id), {"in_stock": True}, format="json")
         assert resp.status_code == 200
         m.refresh_from_db()
-        assert m.stock_grams == Decimal("300.00")
+        assert m.in_stock is True
 
-    def test_stock_insuficiente_devuelve_400(self, admin_client):
-        m = _make_material(stock_grams=Decimal("100.00"))
-        resp = admin_client.post(stock_url(m.id), {"operation": "deduct", "grams": "500.00"}, format="json")
-        assert resp.status_code == 400
+    def test_material_inexistente_devuelve_404(self, admin_client):
+        import uuid
+        resp = admin_client.patch(stock_url(uuid.uuid4()), {"in_stock": False}, format="json")
+        assert resp.status_code == 404
 
-    def test_operacion_invalida_devuelve_400(self, admin_client):
+    def test_cliente_no_puede_marcar(self, auth_client):
         m = _make_material()
-        resp = admin_client.post(stock_url(m.id), {"operation": "multiplicar", "grams": "100.00"}, format="json")
+        resp = auth_client.patch(stock_url(m.id), {"in_stock": False}, format="json")
+        assert resp.status_code == 403
+
+
+# ──────────────────────────────────────────────
+# AdminMaterialColorStockView
+# ──────────────────────────────────────────────
+
+@pytest.mark.django_db
+class TestAdminMaterialColorStockView:
+    def _make_material_with_colors(self) -> Material:
+        m = _make_material()
+        m.available_colors = [
+            {"name": "Negro", "in_stock": True},
+            {"name": "Blanco", "in_stock": True},
+        ]
+        m.save(update_fields=["available_colors"])
+        return m
+
+    def test_marca_color_agotado(self, admin_client):
+        m = self._make_material_with_colors()
+        resp = admin_client.patch(color_stock_url(m.id), {"name": "Negro", "in_stock": False}, format="json")
+        assert resp.status_code == 200
+        m.refresh_from_db()
+        negro = next(c for c in m.available_colors if c["name"] == "Negro")
+        assert negro["in_stock"] is False
+
+    def test_color_inexistente_devuelve_400(self, admin_client):
+        m = self._make_material_with_colors()
+        resp = admin_client.patch(color_stock_url(m.id), {"name": "Verde", "in_stock": False}, format="json")
         assert resp.status_code == 400
 
     def test_material_inexistente_devuelve_404(self, admin_client):
         import uuid
-        resp = admin_client.post(stock_url(uuid.uuid4()), {"operation": "add", "grams": "100.00"}, format="json")
+        resp = admin_client.patch(color_stock_url(uuid.uuid4()), {"name": "Negro", "in_stock": False}, format="json")
         assert resp.status_code == 404
 
-    def test_cliente_no_puede_ajustar(self, auth_client):
-        m = _make_material()
-        resp = auth_client.post(stock_url(m.id), {"operation": "add", "grams": "100.00"}, format="json")
+    def test_cliente_no_puede_marcar(self, auth_client):
+        m = self._make_material_with_colors()
+        resp = auth_client.patch(color_stock_url(m.id), {"name": "Negro", "in_stock": False}, format="json")
         assert resp.status_code == 403
