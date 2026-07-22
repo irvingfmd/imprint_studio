@@ -10,11 +10,11 @@ from decimal import ROUND_HALF_UP, Decimal
 from django.db import transaction
 from django.utils import timezone
 
-from apps.configuration.models import BusinessConfig, Printer
+from apps.configuration.models import BusinessConfig, LaborTaskType, Printer
 from apps.notifications.services import NotificationService
 from apps.orders.models import EventType, Order, OrderEvent, OrderPaymentStatus, OrderStatus
 
-from .models import Quote, QuoteSnapshot, QuoteStatus
+from .models import Quote, QuoteLaborEntry, QuoteSnapshot, QuoteStatus
 
 
 def _round_money(value: Decimal) -> Decimal:
@@ -39,11 +39,20 @@ class QuoteCalculatorService:
         printer: "Printer | None" = None,
         config: BusinessConfig | None = None,
         include_post_processing: bool = True,
+        labor_entries: list[dict] | None = None,
+        profit_margin_percentage: Decimal | None = None,
     ) -> dict:
         """
         Calcula el desglose de costos.
         Si no se pasa config, obtiene el registro activo de BusinessConfig.
         energy_cost = (printer.power_watts / 1000) × horas × tarifa_kwh
+        depreciation_cost = (printer.purchase_cost / printer.estimated_lifetime_hours) × horas,
+        $0 si la impresora no tiene esos dos datos capturados en su catálogo.
+        labor_cost = suma de (minutos / 60) × tarifa_por_hora de cada entrada de
+        mano de obra manual (ver docs/business/05-cost-calculator.md). print_time_hours
+        ya no participa en labor_cost — solo alimenta energy_cost y depreciation_cost.
+        profit_margin_percentage: si se pasa, sobreescribe el margen configurado en
+        BusinessConfig solo para esta cotización (no modifica el default global).
         """
         if config is None:
             config = BusinessConfig.objects.filter(is_active=True).first()
@@ -60,12 +69,39 @@ class QuoteCalculatorService:
             # Fallback: sin impresora usa solo la tarifa por hora equivalente a 0W
             energy_cost = Decimal("0.00")
 
-        labor_cost = print_time_hours * config.labor_cost_per_hour
+        if printer is not None and printer.purchase_cost and printer.estimated_lifetime_hours:
+            # Depreciación lineal: costo de compra entre vida útil estimada,
+            # prorrateado por las horas que esta pieza ocupó la impresora.
+            depreciation_cost = (
+                printer.purchase_cost / Decimal(printer.estimated_lifetime_hours)
+            ) * print_time_hours
+        else:
+            # Sin impresora o sin datos de depreciación capturados: $0, no bloquea la cotización.
+            depreciation_cost = Decimal("0.00")
+
+        labor_entries_detail = []
+        labor_cost = Decimal("0.00")
+        for entry in labor_entries or []:
+            entry_cost = _round_money((entry["minutes"] / Decimal("60")) * entry["hourly_rate"])
+            labor_cost += entry_cost
+            labor_entries_detail.append(
+                {
+                    "task_type_id": entry.get("task_type_id"),
+                    "worker_name": entry.get("worker_name", ""),
+                    "hourly_rate": entry["hourly_rate"],
+                    "minutes": entry["minutes"],
+                    "cost": entry_cost,
+                }
+            )
+
         post_processing_cost = (weight_grams * config.post_processing_cost_per_gram) if include_post_processing else Decimal("0.00")
         packaging_cost = config.packaging_cost
         risk_cost = (material_cost + energy_cost) * (config.failure_percentage / Decimal("100"))
 
-        base_cost = material_cost + energy_cost + labor_cost + post_processing_cost + packaging_cost + risk_cost
+        base_cost = (
+            material_cost + energy_cost + labor_cost + post_processing_cost
+            + packaging_cost + risk_cost + depreciation_cost
+        )
 
         if priority == "NORMAL":
             priority_multiplier = Decimal("1.00")
@@ -78,7 +114,8 @@ class QuoteCalculatorService:
 
         priority_cost = base_cost * priority_multiplier
         subtotal = priority_cost + shipping_cost
-        profit_amount = subtotal * (config.profit_margin_percentage / Decimal("100"))
+        effective_margin = profit_margin_percentage if profit_margin_percentage is not None else config.profit_margin_percentage
+        profit_amount = subtotal * (effective_margin / Decimal("100"))
         total_before_discount = subtotal + profit_amount
 
         discount_amount = Decimal("0.00")
@@ -96,6 +133,7 @@ class QuoteCalculatorService:
             "post_processing_cost": _round_money(post_processing_cost),
             "packaging_cost": _round_money(packaging_cost),
             "risk_cost": _round_money(risk_cost),
+            "depreciation_cost": _round_money(depreciation_cost),
             "base_cost": _round_money(base_cost),
             "priority_multiplier": priority_multiplier,
             "priority_cost": _round_money(priority_cost),
@@ -105,6 +143,8 @@ class QuoteCalculatorService:
             "discount_amount": _round_money(discount_amount),
             "tax_amount": _round_money(tax_amount),
             "total_price": _round_money(total_price),
+            "labor_entries_detail": labor_entries_detail,
+            "profit_margin_percentage_used": effective_margin,
             "config": config,
             "printer": printer,
         }
@@ -121,12 +161,16 @@ class QuoteService:
         created_by,
         printer_id: str | None = None,
         include_post_processing: bool = True,
+        labor_entries: list[dict] | None = None,
+        profit_margin_percentage: Decimal | None = None,
     ) -> Quote:
         """
         Crea una cotización para el pedido con datos reales de Bambu Studio.
         Invalida cotizaciones PENDING previas del mismo pedido.
-        Crea el QuoteSnapshot y el evento QUOTE_CREATED.
-        Notifica al cliente.
+        Crea el QuoteSnapshot, las líneas de mano de obra (QuoteLaborEntry)
+        y el evento QUOTE_CREATED. Notifica al cliente.
+        profit_margin_percentage: override opcional del margen configurado en
+        BusinessConfig, válido solo para esta cotización.
         """
         printer: Printer | None = None
         if printer_id:
@@ -150,6 +194,8 @@ class QuoteService:
             full_payment_selected=False,
             printer=printer,
             include_post_processing=include_post_processing,
+            labor_entries=labor_entries,
+            profit_margin_percentage=profit_margin_percentage,
         )
         config: BusinessConfig = result["config"]
 
@@ -168,6 +214,7 @@ class QuoteService:
             post_processing_cost=result["post_processing_cost"],
             packaging_cost=result["packaging_cost"],
             risk_cost=result["risk_cost"],
+            depreciation_cost=result["depreciation_cost"],
             shipping_cost=result["shipping_cost"],
             subtotal=result["subtotal"],
             profit_amount=result["profit_amount"],
@@ -186,14 +233,43 @@ class QuoteService:
             post_processing_cost_per_gram=config.post_processing_cost_per_gram,
             packaging_cost=config.packaging_cost,
             failure_percentage=config.failure_percentage,
-            profit_margin_percentage=config.profit_margin_percentage,
+            profit_margin_percentage=result["profit_margin_percentage_used"],
             urgent_multiplier=config.urgent_multiplier,
             express_multiplier=config.express_multiplier,
             full_payment_discount_percentage=config.full_payment_discount_percentage,
             tax_percentage=config.tax_percentage,
             printer_name=str(printer) if printer else "",
             printer_power_watts=printer.power_watts if printer else None,
+            printer_purchase_cost=printer.purchase_cost if printer else None,
+            printer_estimated_lifetime_hours=printer.estimated_lifetime_hours if printer else None,
         )
+
+        if result["labor_entries_detail"]:
+            # bulk_create no valida FKs (no llama full_clean) — sin este
+            # chequeo, un task_type_id borrado/inválido llega hasta el
+            # constraint de la base de datos como IntegrityError (500) en
+            # vez de un 400 limpio, y ya después de invalidar las
+            # cotizaciones PENDING previas del pedido.
+            task_type_ids = {
+                entry["task_type_id"] for entry in result["labor_entries_detail"] if entry["task_type_id"]
+            }
+            if task_type_ids:
+                found_ids = set(LaborTaskType.objects.filter(id__in=task_type_ids).values_list("id", flat=True))
+                missing = task_type_ids - found_ids
+                if missing:
+                    raise ValueError(f"Categoría(s) de mano de obra no encontrada(s): {', '.join(str(m) for m in missing)}.")
+
+            QuoteLaborEntry.objects.bulk_create(
+                QuoteLaborEntry(
+                    quote=quote,
+                    task_type_id=entry["task_type_id"],
+                    worker_name=entry["worker_name"],
+                    hourly_rate=entry["hourly_rate"],
+                    minutes=entry["minutes"],
+                    cost=entry["cost"],
+                )
+                for entry in result["labor_entries_detail"]
+            )
 
         # Transición de estado: RECEIVED/PENDING_ANALYSIS → QUOTED
         from apps.production.services import OrderStatusTransitionService
@@ -202,7 +278,7 @@ class QuoteService:
             order=order,
             new_status=OrderStatus.QUOTED,
             changed_by=created_by,
-            notes=f"Cotización #{quote.id} generada. Total: ${quote.total_price}",
+            notes=f"Cotización #{str(quote.id)[:8].upper()} generada. Total: ${quote.total_price}",
         )
 
         OrderEvent.objects.create(
@@ -213,7 +289,7 @@ class QuoteService:
             created_by=created_by,
         )
 
-        NotificationService.notify_quote_ready(order)
+        transaction.on_commit(lambda: NotificationService.notify_quote_ready(order))
 
         return quote
 
@@ -225,6 +301,11 @@ class QuoteService:
         Transiciona el pedido a APPROVED → PENDING_DEPOSIT.
         Crea un Payment PENDING con el monto correspondiente.
         """
+        # Bloqueado: un doble envío (reintento de red, doble clic) no debe
+        # poder pasar la validación de PENDING dos veces y crear dos Payment
+        # para la misma cotización.
+        quote = Quote.objects.select_for_update().select_related("order", "snapshot").get(pk=quote.pk)
+
         if quote.quote_status != QuoteStatus.PENDING:
             raise ValueError(
                 f"Solo se puede aceptar una cotización en estado PENDING. Estado actual: {quote.quote_status}"
@@ -342,6 +423,16 @@ class QuoteService:
             created_by=user,
         )
 
+        # El pedido regresa a la bandeja de análisis para poder recotizarse.
+        from apps.production.services import OrderStatusTransitionService
+
+        OrderStatusTransitionService.transition(
+            order=quote.order,
+            new_status=OrderStatus.RECEIVED,
+            changed_by=user,
+            notes=f"Cotización #{str(quote.id)[:8].upper()} rechazada por el cliente.",
+        )
+
         return quote
 
     @staticmethod
@@ -362,6 +453,16 @@ class QuoteService:
             event_description=f"Cotización {quote.id} marcada como expirada.",
             metadata={"quote_id": str(quote.id)},
             created_by=admin,
+        )
+
+        # El pedido regresa a la bandeja de análisis para poder recotizarse.
+        from apps.production.services import OrderStatusTransitionService
+
+        OrderStatusTransitionService.transition(
+            order=quote.order,
+            new_status=OrderStatus.RECEIVED,
+            changed_by=admin,
+            notes=f"Cotización #{str(quote.id)[:8].upper()} marcada como expirada.",
         )
 
         return quote

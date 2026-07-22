@@ -13,7 +13,7 @@ INFILL_FACTOR = Decimal("0.30")  # ~20% infill + 3 perimeters + top/bottom
 PRINT_SPEED_GPH = Decimal("8.0")  # gramos por hora (FDM, 0.2mm layer, 50mm/s)
 
 
-def stl_volume_mm3(data: bytes) -> float:
+def stl_volume_mm3(data: bytes, max_triangles: int = 2_000_000) -> float:
     """Volumen en mm³ de un STL binario (signed tetrahedra method)."""
     if len(data) < 84:
         raise ValueError("Archivo STL inválido o muy pequeño.")
@@ -22,7 +22,6 @@ def stl_volume_mm3(data: bytes) -> float:
         raise ValueError("STL en formato ASCII no soportado. Exporta como STL binario.")
 
     n_tri = struct.unpack_from("<I", data, 80)[0]
-    max_triangles = 2_000_000
     if n_tri > max_triangles:
         raise ValueError(f"STL demasiado grande ({n_tri:,} triángulos, máx {max_triangles:,}).")
     if len(data) < 84 + n_tri * 50:
@@ -36,13 +35,17 @@ def stl_volume_mm3(data: bytes) -> float:
     return abs(vol) / 6.0
 
 
-def estimate_from_stl(data: bytes) -> dict:
+def estimate_from_stl(data: bytes, max_triangles: int = 2_000_000) -> dict:
     """
     Analiza un STL y retorna estimados de peso y tiempo de impresión.
     El peso asume PLA con ~20% infill (factor 0.30 del volumen sólido).
     El tiempo asume ~8 g/h (velocidad típica FDM).
+
+    `max_triangles` se puede bajar para endpoints públicos sin autenticar
+    (ver PublicQuoteEstimateView) — el parseo es un bucle puro de Python,
+    así que un STL con muchos triángulos puede tener un costo de CPU real.
     """
-    vol_mm3 = stl_volume_mm3(data)
+    vol_mm3 = stl_volume_mm3(data, max_triangles=max_triangles)
     vol_cm3 = Decimal(str(round(vol_mm3 / 1000.0, 4)))
 
     weight = (vol_cm3 * PLA_DENSITY * INFILL_FACTOR).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)

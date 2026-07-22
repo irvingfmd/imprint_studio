@@ -10,7 +10,7 @@ import uuid
 from django.db import models
 
 from apps.authentication.models import User
-from apps.configuration.models import Printer
+from apps.configuration.models import LaborTaskType, Printer
 from apps.orders.models import Order
 
 
@@ -65,6 +65,7 @@ class Quote(models.Model):
     post_processing_cost = models.DecimalField(max_digits=10, decimal_places=2)
     packaging_cost = models.DecimalField(max_digits=10, decimal_places=2)
     risk_cost = models.DecimalField(max_digits=10, decimal_places=2)
+    depreciation_cost = models.DecimalField(max_digits=10, decimal_places=2, default=0)
     shipping_cost = models.DecimalField(
         max_digits=10,
         decimal_places=2,
@@ -147,6 +148,8 @@ class QuoteSnapshot(models.Model):
     # Copia de la impresora usada
     printer_name = models.CharField(max_length=255, blank=True, default="")
     printer_power_watts = models.PositiveIntegerField(null=True, blank=True)
+    printer_purchase_cost = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    printer_estimated_lifetime_hours = models.PositiveIntegerField(null=True, blank=True)
 
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -155,3 +158,49 @@ class QuoteSnapshot(models.Model):
 
     def __str__(self) -> str:
         return f"Snapshot — Quote {self.quote_id}"
+
+
+class QuoteLaborEntry(models.Model):
+    """
+    Línea de mano de obra manual registrada en una cotización
+    (un trabajador + una categoría de tarea + minutos dedicados).
+    El costo queda congelado al crearse — no se recalcula si cambian
+    tarifas o categorías después.
+    """
+
+    id = models.UUIDField(
+        primary_key=True,
+        default=uuid.uuid4,
+        editable=False,
+    )
+
+    quote = models.ForeignKey(
+        Quote,
+        on_delete=models.CASCADE,
+        related_name="labor_entries",
+    )
+
+    task_type = models.ForeignKey(
+        LaborTaskType,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
+
+    # Vacío = quien cotiza ("mi tiempo"). Con nombre = trabajador extra.
+    worker_name = models.CharField(max_length=100, blank=True, default="")
+
+    hourly_rate = models.DecimalField(max_digits=10, decimal_places=2)
+    minutes = models.DecimalField(max_digits=6, decimal_places=2)
+    cost = models.DecimalField(max_digits=10, decimal_places=2)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "quote_labor_entries"
+        indexes = [models.Index(fields=["quote"])]
+
+    def __str__(self) -> str:
+        label = self.worker_name or (self.task_type.name if self.task_type else "Mano de obra")
+        return f"{label} — {self.minutes}min — ${self.cost}"

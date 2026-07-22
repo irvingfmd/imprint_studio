@@ -17,7 +17,7 @@ from decimal import Decimal
 
 import pytest
 
-from apps.configuration.models import BusinessConfig, Printer
+from apps.configuration.models import BusinessConfig, LaborTaskType, Printer
 from apps.orders.models import Order, OrderStatus, RequestType
 from apps.quotes.models import Quote, QuoteSnapshot, QuoteStatus
 from apps.quotes.services import QuoteService
@@ -424,6 +424,41 @@ class TestAdminCreateQuoteView:
         )
         assert resp.status_code == 400
 
+    def test_profit_margin_override_se_refleja_en_el_total(self, admin_client, customer):
+        """El margen enviado en el payload reemplaza el de BusinessConfig para esta cotización."""
+        from apps.quotes.models import Quote
+
+        _make_config(profit_margin_percentage=Decimal("30.00"))
+        order = _make_order(customer)
+        resp = admin_client.post(
+            admin_create_quote_url(order.id),
+            {
+                "weight_grams": "250.00",
+                "print_time_hours": "12.50",
+                "shipping_cost": "0.00",
+                "profit_margin_percentage": "0.00",
+            },
+            format="json",
+        )
+        assert resp.status_code == 201
+        quote = Quote.objects.get(id=resp.data["data"]["quote_id"])
+        assert quote.profit_amount == Decimal("0.00")
+        assert quote.snapshot.profit_margin_percentage == Decimal("0.00")
+
+    def test_profit_margin_500_por_ciento_es_valido(self, admin_client, customer):
+        _make_config()
+        order = _make_order(customer)
+        resp = admin_client.post(
+            admin_create_quote_url(order.id),
+            {
+                "weight_grams": "250.00",
+                "print_time_hours": "12.50",
+                "profit_margin_percentage": "500.00",
+            },
+            format="json",
+        )
+        assert resp.status_code == 201
+
 
 # --- Admin: expirar cotización ---
 
@@ -470,6 +505,9 @@ class TestCalculatorView:
                 "shipping_cost": "120.00",
                 "full_payment_selected": False,
                 "printer_id": str(printer.id),
+                # 750 min × $15.00/h = $187.50 — mismo labor_cost que el ejemplo
+                # oficial previo (12.5h × $15.00/h), ahora vía labor_entries.
+                "labor_entries": [{"hourly_rate": "15.00", "minutes": "750.00"}],
             },
             format="json",
         )
@@ -491,6 +529,7 @@ class TestCalculatorView:
                 "shipping_cost": "120.00",
                 "full_payment_selected": True,
                 "printer_id": str(printer.id),
+                "labor_entries": [{"hourly_rate": "15.00", "minutes": "750.00"}],
             },
             format="json",
         )
@@ -498,6 +537,42 @@ class TestCalculatorView:
         data = resp.data["data"]
         assert data["discount_amount"] == Decimal("21.82")
         assert data["total_price"] == Decimal("481.00")
+
+    def test_sin_labor_entries_labor_cost_es_cero(self, admin_client):
+        """Sin mano de obra manual capturada, labor_cost es 0 — no depende de print_time_hours."""
+        _make_config()
+        resp = admin_client.post(
+            CALCULATOR_URL,
+            {
+                "weight_grams": "100.00",
+                "print_time_hours": "40.00",
+                "priority": "NORMAL",
+                "shipping_cost": "0.00",
+                "full_payment_selected": False,
+            },
+            format="json",
+        )
+        assert resp.status_code == 200
+        assert resp.data["data"]["labor_cost"] == Decimal("0.00")
+
+    def test_profit_margin_override_en_calculadora(self, admin_client):
+        """La calculadora (sin guardar) también respeta el override de margen."""
+        _make_config(profit_margin_percentage=Decimal("30.00"))
+        resp = admin_client.post(
+            CALCULATOR_URL,
+            {
+                "weight_grams": "100.00",
+                "print_time_hours": "5.00",
+                "priority": "NORMAL",
+                "shipping_cost": "0.00",
+                "full_payment_selected": False,
+                "profit_margin_percentage": "0.00",
+            },
+            format="json",
+        )
+        assert resp.status_code == 200
+        assert resp.data["data"]["profit_amount"] == Decimal("0.00")
+        assert "profit_margin_percentage_used" not in resp.data["data"]
 
     def test_cliente_en_endpoint_admin_recibe_403(self, auth_client):
         # Caso 61
@@ -552,6 +627,59 @@ class TestQuotePDFView:
         assert "attachment" in resp["Content-Disposition"]
         assert "cotizacion-" in resp["Content-Disposition"]
 
+
+# --- Cotización exprés pública (sin autenticar) ---
+
+ESTIMATE_URL = "/api/v1/quotes/estimate/"
+
+
+def _stl_bytes(n_triangles: int = 1) -> bytes:
+    """Construye un STL binario válido con el número de triángulos dado."""
+    import struct
+
+    header = b"\x00" * 80
+    triangle = struct.pack("<12f", 0, 0, 1, 0, 0, 0, 10, 0, 0, 0, 10, 0) + struct.pack("<H", 0)
+    return header + struct.pack("<I", n_triangles) + triangle * n_triangles
+
+
+@pytest.mark.django_db
+class TestPublicQuoteEstimateView:
+    def test_stl_valido_devuelve_estimado(self, api_client):
+        _make_config()
+        import io
+
+        fake_file = io.BytesIO(_stl_bytes())
+        fake_file.name = "pieza.stl"
+        resp = api_client.post(ESTIMATE_URL, {"file": fake_file}, format="multipart")
+        assert resp.status_code == 200
+        assert "total_price" in resp.data["data"]
+
+    def test_stl_con_demasiados_triangulos_declarados_devuelve_400(self, api_client):
+        # El header declara más triángulos de los que realmente hay en el
+        # cuerpo del archivo, así que ni siquiera hace falta un STL grande
+        # de verdad para probar el límite — stl_service.py lo rechaza antes
+        # de llegar a parsear el cuerpo (max_triangles=150_000 en el
+        # endpoint público, más estricto que el límite general).
+        import io
+        import struct
+
+        header = b"\x00" * 80
+        body = struct.pack("<I", 200_000)  # excede el límite público, sin cuerpo real
+        fake_file = io.BytesIO(header + body)
+        fake_file.name = "gigante.stl"
+        resp = api_client.post(ESTIMATE_URL, {"file": fake_file}, format="multipart")
+        assert resp.status_code == 400
+        assert "150,000" in resp.data["message"] or "150000" in resp.data["message"]
+
+    def test_archivo_mayor_a_8mb_devuelve_400(self, api_client):
+        import io
+
+        fake_file = io.BytesIO(b"\x00" * (8 * 1024 * 1024 + 1))
+        fake_file.name = "grande.stl"
+        resp = api_client.post(ESTIMATE_URL, {"file": fake_file}, format="multipart")
+        assert resp.status_code == 400
+        assert "8 MB" in resp.data["message"]
+
     def test_cliente_ajeno_recibe_403(self, api_client, admin_user):
         from apps.authentication.models import User
 
@@ -575,3 +703,279 @@ class TestQuotePDFView:
         order, quote = _setup_quoted_order(customer, admin_user)
         resp = api_client.get(pdf_url(quote.id))
         assert resp.status_code == 401
+
+
+# --- Cotización exprés pública sin STL (peso/tiempo manuales) ---
+
+MANUAL_ESTIMATE_URL = "/api/v1/quotes/estimate/manual/"
+
+
+@pytest.mark.django_db
+class TestPublicManualEstimateView:
+    def test_datos_validos_devuelve_estimado(self, api_client):
+        _make_config()
+        resp = api_client.post(
+            MANUAL_ESTIMATE_URL, {"weight_grams": "100.00", "print_time_hours": "5.00"}, format="json"
+        )
+        assert resp.status_code == 200
+        assert "total_price" in resp.data["data"]
+        assert resp.data["data"]["weight_grams"] == "100.00"
+
+    def test_sin_peso_devuelve_400(self, api_client):
+        resp = api_client.post(MANUAL_ESTIMATE_URL, {"print_time_hours": "5.00"}, format="json")
+        assert resp.status_code == 400
+
+    def test_peso_negativo_devuelve_400(self, api_client):
+        resp = api_client.post(
+            MANUAL_ESTIMATE_URL, {"weight_grams": "-10.00", "print_time_hours": "5.00"}, format="json"
+        )
+        assert resp.status_code == 400
+
+    def test_no_requiere_autenticacion(self, api_client):
+        _make_config()
+        resp = api_client.post(
+            MANUAL_ESTIMATE_URL, {"weight_grams": "50.00", "print_time_hours": "2.00"}, format="json"
+        )
+        assert resp.status_code == 200
+
+    def test_post_procesado_no_precargado_por_default(self, api_client):
+        """Nada se precarga — el visitante tiene que activarlo a propósito."""
+        _make_config()
+        resp = api_client.post(
+            MANUAL_ESTIMATE_URL, {"weight_grams": "100.00", "print_time_hours": "2.00"}, format="json"
+        )
+        assert Decimal(resp.data["data"]["post_processing_cost"]) == Decimal("0.00")
+
+    def test_puede_activar_post_procesado(self, api_client):
+        _make_config()
+        resp = api_client.post(
+            MANUAL_ESTIMATE_URL,
+            {"weight_grams": "100.00", "print_time_hours": "2.00", "include_post_processing": True},
+            format="json",
+        )
+        assert Decimal(resp.data["data"]["post_processing_cost"]) == Decimal("5.00")
+
+    def test_admite_costo_de_envio(self, api_client):
+        _make_config()
+        resp = api_client.post(
+            MANUAL_ESTIMATE_URL,
+            {"weight_grams": "100.00", "print_time_hours": "2.00", "shipping_cost": "50.00"},
+            format="json",
+        )
+        assert Decimal(resp.data["data"]["shipping_cost"]) == Decimal("50.00")
+
+    def test_sin_impresora_energia_es_cero(self, api_client):
+        _make_config()
+        resp = api_client.post(
+            MANUAL_ESTIMATE_URL, {"weight_grams": "100.00", "print_time_hours": "2.00"}, format="json"
+        )
+        assert Decimal(resp.data["data"]["energy_cost"]) == Decimal("0.00")
+
+    def test_con_impresora_calcula_energia(self, api_client):
+        config = _make_config()
+        printer = _make_printer(power_watts=200)
+        resp = api_client.post(
+            MANUAL_ESTIMATE_URL,
+            {"weight_grams": "100.00", "print_time_hours": "2.00", "printer_id": str(printer.id)},
+            format="json",
+        )
+        assert resp.status_code == 200
+        expected = (Decimal("200") / Decimal("1000")) * Decimal("2.00") * config.electricity_rate_kwh
+        assert Decimal(resp.data["data"]["energy_cost"]) == expected.quantize(Decimal("0.01"))
+
+    def test_impresora_inexistente_devuelve_400(self, api_client):
+        import uuid
+
+        _make_config()
+        resp = api_client.post(
+            MANUAL_ESTIMATE_URL,
+            {"weight_grams": "100.00", "print_time_hours": "2.00", "printer_id": str(uuid.uuid4())},
+            format="json",
+        )
+        assert resp.status_code == 400
+
+    def test_sin_margen_usa_el_default_de_config_sin_exponerlo(self, api_client):
+        """
+        Si no se manda profit_margin_percentage, se sigue usando el default
+        de BusinessConfig para el cálculo (el estimado es real), pero el
+        valor efectivo nunca se regresa en la respuesta — nada precargado
+        significa que tampoco se revela el margen real del negocio.
+        """
+        _make_config(profit_margin_percentage=Decimal("30.00"))
+        resp = api_client.post(
+            MANUAL_ESTIMATE_URL, {"weight_grams": "100.00", "print_time_hours": "2.00"}, format="json"
+        )
+        assert resp.status_code == 200
+        assert "profit_margin_percentage_used" not in resp.data["data"]
+        assert Decimal(resp.data["data"]["profit_amount"]) > Decimal("0.00")
+
+    def test_puede_sobreescribir_el_margen(self, api_client):
+        _make_config(profit_margin_percentage=Decimal("30.00"))
+        resp_default = api_client.post(
+            MANUAL_ESTIMATE_URL, {"weight_grams": "100.00", "print_time_hours": "2.00"}, format="json"
+        )
+        resp_override = api_client.post(
+            MANUAL_ESTIMATE_URL,
+            {"weight_grams": "100.00", "print_time_hours": "2.00", "profit_margin_percentage": "0.00"},
+            format="json",
+        )
+        assert Decimal(resp_override.data["data"]["profit_amount"]) == Decimal("0.00")
+        assert Decimal(resp_default.data["data"]["profit_amount"]) > Decimal("0.00")
+
+    def test_admite_mano_de_obra_itemizada(self, api_client):
+        _make_config()
+        task_type = LaborTaskType.objects.create(name="Post-procesado")
+        resp = api_client.post(
+            MANUAL_ESTIMATE_URL,
+            {
+                "weight_grams": "100.00",
+                "print_time_hours": "2.00",
+                "labor_entries": [
+                    {"task_type_id": str(task_type.id), "hourly_rate": "40.00", "minutes": "30.00"},
+                    {"worker_name": "Ana", "hourly_rate": "60.00", "minutes": "15.00"},
+                ],
+            },
+            format="json",
+        )
+        assert resp.status_code == 200
+        assert Decimal(resp.data["data"]["labor_cost"]) == Decimal("35.00")
+
+    def test_task_type_id_invalido_no_truena(self, api_client):
+        """
+        A diferencia de crear una cotización real, esto nunca se guarda en
+        BD — no hace falta que el task_type_id exista de verdad.
+        """
+        import uuid
+
+        _make_config()
+        resp = api_client.post(
+            MANUAL_ESTIMATE_URL,
+            {
+                "weight_grams": "100.00",
+                "print_time_hours": "2.00",
+                "labor_entries": [{"task_type_id": str(uuid.uuid4()), "hourly_rate": "40.00", "minutes": "30.00"}],
+            },
+            format="json",
+        )
+        assert resp.status_code == 200
+
+
+# --- Catálogo público de impresoras (para el selector del cotizador) ---
+
+PUBLIC_PRINTERS_URL = "/api/v1/quotes/printers/"
+
+
+@pytest.mark.django_db
+class TestPublicPrinterListView:
+    def test_lista_solo_impresoras_activas(self, api_client):
+        activa = _make_printer(power_watts=180)
+        inactiva = Printer.objects.create(name="Inactiva", power_watts=300, is_active=False)
+        resp = api_client.get(PUBLIC_PRINTERS_URL)
+        assert resp.status_code == 200
+        ids = [p["id"] for p in resp.data["data"]["results"]]
+        assert str(activa.id) in ids
+        assert str(inactiva.id) not in ids
+
+    def test_no_requiere_autenticacion(self, api_client):
+        resp = api_client.get(PUBLIC_PRINTERS_URL)
+        assert resp.status_code == 200
+
+    def test_no_expone_campos_internos(self, api_client):
+        _make_printer()
+        resp = api_client.get(PUBLIC_PRINTERS_URL)
+        keys = set(resp.data["data"]["results"][0].keys())
+        assert keys == {"id", "name", "brand", "power_watts"}
+
+
+# --- Catálogo público de categorías de mano de obra (para el cotizador) ---
+
+PUBLIC_LABOR_TASK_TYPES_URL = "/api/v1/quotes/labor-task-types/"
+
+
+@pytest.mark.django_db
+class TestPublicLaborTaskTypeListView:
+    def test_lista_solo_categorias_activas(self, api_client):
+        activa = LaborTaskType.objects.create(name="Post-procesado")
+        inactiva = LaborTaskType.objects.create(name="Descontinuada", is_active=False)
+        resp = api_client.get(PUBLIC_LABOR_TASK_TYPES_URL)
+        assert resp.status_code == 200
+        ids = [t["id"] for t in resp.data["data"]["results"]]
+        assert str(activa.id) in ids
+        assert str(inactiva.id) not in ids
+
+    def test_no_requiere_autenticacion(self, api_client):
+        resp = api_client.get(PUBLIC_LABOR_TASK_TYPES_URL)
+        assert resp.status_code == 200
+
+
+# --- Consulta pública de tarifa CFE (para la calculadora del cotizador) ---
+
+PUBLIC_ELECTRICITY_RATE_LOOKUP_URL = "/api/v1/quotes/electricity-rate-lookup/"
+
+
+@pytest.mark.django_db
+class TestPublicElectricityRateLookupView:
+    def test_no_requiere_autenticacion(self, api_client):
+        resp = api_client.get(PUBLIC_ELECTRICITY_RATE_LOOKUP_URL, {"postal_code": "29000"})
+        assert resp.status_code == 200
+        assert resp.data["data"]["tariff_zone"] == "1E"
+
+    def test_cp_invalido_da_error(self, api_client):
+        resp = api_client.get(PUBLIC_ELECTRICITY_RATE_LOOKUP_URL, {"postal_code": "abc"})
+        assert resp.status_code == 400
+
+    def test_cp_sin_zona_registrada_da_error(self, api_client):
+        resp = api_client.get(PUBLIC_ELECTRICITY_RATE_LOOKUP_URL, {"postal_code": "00000"})
+        assert resp.status_code == 400
+
+
+# --- PDF de la calculadora pública ---
+
+PUBLIC_ESTIMATE_PDF_URL = "/api/v1/quotes/estimate/pdf/"
+
+
+@pytest.mark.django_db
+class TestPublicEstimatePdfView:
+    def _payload(self, **overrides):
+        payload = {
+            "project_name": "Figura Dragón",
+            "quantity": 1,
+            "lines": [{"label": "Costo de material", "amount": "30.00"}],
+            "subtotal": "30.00",
+            "margin_percentage": "50.00",
+            "margin_amount": "15.00",
+            "tax_percentage": "0.00",
+            "tax_amount": "0.00",
+            "shipping_note": "Sin envío (entrega en persona)",
+            "client_total_per_piece": "45.00",
+            "client_total_batch": "45.00",
+        }
+        payload.update(overrides)
+        return payload
+
+    def test_no_requiere_autenticacion_y_devuelve_pdf(self, api_client):
+        resp = api_client.post(PUBLIC_ESTIMATE_PDF_URL, self._payload(), format="json")
+        assert resp.status_code == 200
+        assert resp["Content-Type"] == "application/pdf"
+        assert resp.content.startswith(b"%PDF")
+
+    def test_sin_lineas_genera_pdf_minimo(self, api_client):
+        # No hay una regla de negocio que exija al menos un renglón — un
+        # estimado con todos los costos en cero sigue siendo válido.
+        resp = api_client.post(PUBLIC_ESTIMATE_PDF_URL, self._payload(lines=[]), format="json")
+        assert resp.status_code == 200
+        assert resp.content.startswith(b"%PDF")
+
+    def test_nombre_de_proyecto_con_caracteres_especiales_no_truena(self, api_client):
+        # Texto de un visitante anónimo — no debe interpretarse como marcado.
+        resp = api_client.post(
+            PUBLIC_ESTIMATE_PDF_URL, self._payload(project_name="<b>&Ñoño</b> 100%"), format="json"
+        )
+        assert resp.status_code == 200
+        assert resp.content.startswith(b"%PDF")
+
+    def test_no_expone_campos_internos(self, api_client):
+        LaborTaskType.objects.create(name="Empaque")
+        resp = api_client.get(PUBLIC_LABOR_TASK_TYPES_URL)
+        keys = set(resp.data["data"]["results"][0].keys())
+        assert keys == {"id", "name"}

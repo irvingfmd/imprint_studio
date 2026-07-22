@@ -10,11 +10,15 @@ from decimal import Decimal
 
 import pytest
 
-from apps.configuration.models import BusinessConfig, Printer
+from apps.configuration.models import BusinessConfig, LaborTaskType, Printer
 from apps.orders.models import EventType, Order, OrderEvent, OrderStatus, RequestType
 from apps.payments.models import Payment, PaymentType
-from apps.quotes.models import Quote, QuoteSnapshot, QuoteStatus
+from apps.quotes.models import Quote, QuoteLaborEntry, QuoteSnapshot, QuoteStatus
 from apps.quotes.services import QuoteCalculatorService, QuoteService
+
+# 750 minutos × $15.00/h = $187.50 — reproduce el mismo labor_cost que el
+# ejemplo oficial usaba con print_time_hours × labor_cost_per_hour (12.5h × 15.00).
+LABOR_ENTRIES_187_50 = [{"hourly_rate": Decimal("15.00"), "minutes": Decimal("750.00")}]
 
 # --- Helpers de fixtures ---
 
@@ -112,6 +116,7 @@ class TestQuoteCalculatorService:
             full_payment_selected=False,
             printer=printer,
             config=config,
+            labor_entries=LABOR_ENTRIES_187_50,
         )
         assert result["material_cost"] == Decimal("6.25")
         assert result["energy_cost"] == Decimal("6.25")
@@ -187,6 +192,7 @@ class TestQuoteCalculatorService:
             full_payment_selected=True,
             printer=printer,
             config=config,
+            labor_entries=LABOR_ENTRIES_187_50,
         )
         # El documento muestra 414.66, pero usa total_before_discount redondeado (436.48).
         # El código opera con el valor exacto (436.475), por eso el total real es 414.65.
@@ -276,6 +282,53 @@ class TestQuoteCalculatorService:
             config=config,
         )
         assert r_high["energy_cost"] > r_low["energy_cost"]
+
+    def test_sin_impresora_depreciation_cost_es_cero(self, db):
+        config = _make_config()
+        result = QuoteCalculatorService.calculate(
+            weight_grams=Decimal("200.00"),
+            print_time_hours=Decimal("8.00"),
+            priority="NORMAL",
+            shipping_cost=Decimal("0.00"),
+            full_payment_selected=False,
+            config=config,
+        )
+        assert result["depreciation_cost"] == Decimal("0.00")
+
+    def test_impresora_sin_datos_de_depreciacion_no_bloquea_y_da_cero(self, db):
+        """Impresora sin purchase_cost/estimated_lifetime_hours capturados: $0, no truena."""
+        config = _make_config()
+        printer = _make_printer(power_watts=200)
+        result = QuoteCalculatorService.calculate(
+            weight_grams=Decimal("200.00"),
+            print_time_hours=Decimal("8.00"),
+            priority="NORMAL",
+            shipping_cost=Decimal("0.00"),
+            full_payment_selected=False,
+            printer=printer,
+            config=config,
+        )
+        assert result["depreciation_cost"] == Decimal("0.00")
+
+    def test_impresora_con_datos_de_depreciacion_calcula_costo_prorrateado(self, db):
+        """$12,000 de compra / 5,000h de vida útil × 10h de impresión = $24.00."""
+        config = _make_config()
+        printer = _make_printer(
+            power_watts=200,
+            purchase_cost=Decimal("12000.00"),
+            estimated_lifetime_hours=5000,
+        )
+        result = QuoteCalculatorService.calculate(
+            weight_grams=Decimal("200.00"),
+            print_time_hours=Decimal("10.00"),
+            priority="NORMAL",
+            shipping_cost=Decimal("0.00"),
+            full_payment_selected=False,
+            printer=printer,
+            config=config,
+        )
+        assert result["depreciation_cost"] == Decimal("24.00")
+        assert result["base_cost"] >= Decimal("24.00")
 
     def test_prioridad_invalida_lanza_value_error(self, db):
         config = _make_config()
@@ -372,6 +425,113 @@ class TestQuoteCalculatorService:
         )
         assert result["config"] == config
 
+    def test_labor_cost_es_cero_sin_entries(self, db):
+        """Sin labor_entries, la mano de obra es 0 — ya no depende de print_time_hours."""
+        config = _make_config()
+        result = QuoteCalculatorService.calculate(
+            weight_grams=Decimal("100.00"),
+            print_time_hours=Decimal("40.00"),
+            priority="NORMAL",
+            shipping_cost=Decimal("0.00"),
+            full_payment_selected=False,
+            config=config,
+        )
+        assert result["labor_cost"] == Decimal("0.00")
+        assert result["labor_entries_detail"] == []
+
+    def test_labor_cost_ignora_print_time_hours(self, db):
+        """print_time_hours solo debe afectar energy_cost, nunca labor_cost."""
+        config = _make_config()
+        printer = _make_printer(power_watts=250)
+        corto = QuoteCalculatorService.calculate(
+            weight_grams=Decimal("100.00"),
+            print_time_hours=Decimal("1.00"),
+            priority="NORMAL",
+            shipping_cost=Decimal("0.00"),
+            full_payment_selected=False,
+            printer=printer,
+            config=config,
+            labor_entries=LABOR_ENTRIES_187_50,
+        )
+        largo = QuoteCalculatorService.calculate(
+            weight_grams=Decimal("100.00"),
+            print_time_hours=Decimal("100.00"),
+            priority="NORMAL",
+            shipping_cost=Decimal("0.00"),
+            full_payment_selected=False,
+            printer=printer,
+            config=config,
+            labor_entries=LABOR_ENTRIES_187_50,
+        )
+        assert corto["labor_cost"] == largo["labor_cost"] == Decimal("187.50")
+        assert corto["energy_cost"] < largo["energy_cost"]
+
+    def test_labor_cost_suma_varias_entries(self, db):
+        """Mano de obra propia + trabajador extra se suman en labor_cost."""
+        config = _make_config()
+        result = QuoteCalculatorService.calculate(
+            weight_grams=Decimal("100.00"),
+            print_time_hours=Decimal("5.00"),
+            priority="NORMAL",
+            shipping_cost=Decimal("0.00"),
+            full_payment_selected=False,
+            config=config,
+            labor_entries=[
+                {"hourly_rate": Decimal("40.00"), "minutes": Decimal("17.00")},  # $11.33 (mi tiempo)
+                {"worker_name": "Ana", "hourly_rate": Decimal("60.00"), "minutes": Decimal("30.00")},  # $30.00
+            ],
+        )
+        assert result["labor_cost"] == Decimal("41.33")
+        assert len(result["labor_entries_detail"]) == 2
+        assert result["labor_entries_detail"][1]["worker_name"] == "Ana"
+        assert result["labor_entries_detail"][1]["cost"] == Decimal("30.00")
+
+    def test_profit_margin_override_reemplaza_el_de_config(self, db):
+        """Si se pasa profit_margin_percentage, se usa en vez del de BusinessConfig."""
+        config = _make_config(profit_margin_percentage=Decimal("30.00"))
+        result = QuoteCalculatorService.calculate(
+            weight_grams=Decimal("100.00"),
+            print_time_hours=Decimal("5.00"),
+            priority="NORMAL",
+            shipping_cost=Decimal("0.00"),
+            full_payment_selected=False,
+            config=config,
+            profit_margin_percentage=Decimal("0.00"),
+        )
+        assert result["profit_amount"] == Decimal("0.00")
+        assert result["profit_margin_percentage_used"] == Decimal("0.00")
+
+    def test_profit_margin_override_acepta_500_por_ciento(self, db):
+        """El margen debe poder ir de 0% a 500% (o más) sin restricción."""
+        config = _make_config(profit_margin_percentage=Decimal("30.00"))
+        result = QuoteCalculatorService.calculate(
+            weight_grams=Decimal("100.00"),
+            print_time_hours=Decimal("5.00"),
+            priority="NORMAL",
+            shipping_cost=Decimal("0.00"),
+            full_payment_selected=False,
+            config=config,
+            profit_margin_percentage=Decimal("500.00"),
+        )
+        # subtotal = material(2.50) + risk(0.25) = 2.75 (sin impresora, sin post-procesado)
+        assert result["profit_amount"] == result["subtotal"] * 5
+
+    def test_sin_override_usa_el_margen_de_config(self, db):
+        """Sin pasar profit_margin_percentage, se comporta igual que antes (usa config)."""
+        config = _make_config(profit_margin_percentage=Decimal("30.00"))
+        result = QuoteCalculatorService.calculate(
+            weight_grams=Decimal("100.00"),
+            print_time_hours=Decimal("5.00"),
+            priority="NORMAL",
+            shipping_cost=Decimal("0.00"),
+            full_payment_selected=False,
+            config=config,
+        )
+        # subtotal (sin redondear) = material(2.50) + post_procesado(5.00) + empaque(2.00) + riesgo(0.25) = 9.75
+        # profit_amount = 9.75 × 0.30 = 2.925 → redondeado (ROUND_HALF_UP) = 2.93
+        assert result["profit_margin_percentage_used"] == Decimal("30.00")
+        assert result["profit_amount"] == Decimal("2.93")
+
 
 # --- QuoteService ---
 
@@ -406,6 +566,27 @@ class TestCreateQuote:
             created_by=admin_user,
         )
         assert QuoteSnapshot.objects.filter(quote=quote).exists()
+
+    def test_impresora_con_depreciacion_se_guarda_en_quote_y_snapshot(self, customer, admin_user):
+        _make_config()
+        order = _make_order(customer)
+        printer = _make_printer(
+            power_watts=200,
+            purchase_cost=Decimal("10000.00"),
+            estimated_lifetime_hours=2000,
+        )
+        # 10000/2000 × 5h = 25.00
+        quote = QuoteService.create_quote(
+            order=order,
+            weight_grams=Decimal("100.00"),
+            print_time_hours=Decimal("5.00"),
+            shipping_cost=Decimal("0.00"),
+            created_by=admin_user,
+            printer_id=str(printer.id),
+        )
+        assert quote.depreciation_cost == Decimal("25.00")
+        assert quote.snapshot.printer_purchase_cost == Decimal("10000.00")
+        assert quote.snapshot.printer_estimated_lifetime_hours == 2000
 
     def test_crea_evento_quote_created(self, customer, admin_user):
         """Casos 21, 54: evento QUOTE_CREATED generado."""
@@ -467,6 +648,91 @@ class TestCreateQuote:
         )
         order.refresh_from_db()
         assert order.status == OrderStatus.QUOTED
+
+    def test_crea_quote_labor_entries(self, customer, admin_user):
+        """Las líneas de mano de obra quedan guardadas con su costo congelado."""
+        _make_config()
+        task_type = LaborTaskType.objects.create(name="Post-procesado")
+        order = _make_order(customer)
+        quote = QuoteService.create_quote(
+            order=order,
+            weight_grams=Decimal("250.00"),
+            print_time_hours=Decimal("12.50"),
+            shipping_cost=Decimal("0.00"),
+            created_by=admin_user,
+            labor_entries=[
+                {"task_type_id": task_type.id, "hourly_rate": Decimal("40.00"), "minutes": Decimal("30.00")},
+                {"worker_name": "Ana", "hourly_rate": Decimal("60.00"), "minutes": Decimal("15.00")},
+            ],
+        )
+        entries = list(QuoteLaborEntry.objects.filter(quote=quote).order_by("created_at"))
+        assert len(entries) == 2
+        assert entries[0].task_type_id == task_type.id
+        assert entries[0].cost == Decimal("20.00")
+        assert entries[1].worker_name == "Ana"
+        assert entries[1].cost == Decimal("15.00")
+        assert quote.labor_cost == Decimal("35.00")
+
+    def test_task_type_id_inexistente_lanza_error(self, customer, admin_user):
+        """Un task_type_id borrado/inválido debe fallar limpio, no como IntegrityError."""
+        import uuid
+
+        _make_config()
+        order = _make_order(customer)
+        with pytest.raises(ValueError, match="no encontrada"):
+            QuoteService.create_quote(
+                order=order,
+                weight_grams=Decimal("250.00"),
+                print_time_hours=Decimal("12.50"),
+                shipping_cost=Decimal("0.00"),
+                created_by=admin_user,
+                labor_entries=[
+                    {"task_type_id": uuid.uuid4(), "hourly_rate": Decimal("40.00"), "minutes": Decimal("30.00")},
+                ],
+            )
+        assert not Quote.objects.filter(order=order).exists()
+
+    def test_sin_labor_entries_no_crea_filas(self, customer, admin_user):
+        _make_config()
+        order = _make_order(customer)
+        quote = QuoteService.create_quote(
+            order=order,
+            weight_grams=Decimal("250.00"),
+            print_time_hours=Decimal("12.50"),
+            shipping_cost=Decimal("0.00"),
+            created_by=admin_user,
+        )
+        assert quote.labor_cost == Decimal("0.00")
+        assert not QuoteLaborEntry.objects.filter(quote=quote).exists()
+
+    def test_profit_margin_override_se_guarda_en_snapshot(self, customer, admin_user):
+        """El margen usado (override) queda en el snapshot, no el default de config."""
+        _make_config(profit_margin_percentage=Decimal("30.00"))
+        order = _make_order(customer)
+        quote = QuoteService.create_quote(
+            order=order,
+            weight_grams=Decimal("250.00"),
+            print_time_hours=Decimal("12.50"),
+            shipping_cost=Decimal("0.00"),
+            created_by=admin_user,
+            profit_margin_percentage=Decimal("75.00"),
+        )
+        # subtotal (sin redondear) = material(6.25) + post_procesado(12.50) + empaque(2.00) + riesgo(0.625) = 21.375
+        # profit_amount = 21.375 × 0.75 = 16.03125 → redondeado (ROUND_HALF_UP) = 16.03
+        assert quote.snapshot.profit_margin_percentage == Decimal("75.00")
+        assert quote.profit_amount == Decimal("16.03")
+
+    def test_sin_override_snapshot_guarda_el_margen_de_config(self, customer, admin_user):
+        _make_config(profit_margin_percentage=Decimal("30.00"))
+        order = _make_order(customer)
+        quote = QuoteService.create_quote(
+            order=order,
+            weight_grams=Decimal("250.00"),
+            print_time_hours=Decimal("12.50"),
+            shipping_cost=Decimal("0.00"),
+            created_by=admin_user,
+        )
+        assert quote.snapshot.profit_margin_percentage == Decimal("30.00")
 
 
 @pytest.mark.django_db
@@ -568,6 +834,29 @@ class TestRejectQuote:
         assert quote.quote_status == QuoteStatus.REJECTED
         assert quote.rejected_at is not None
 
+    def test_pedido_regresa_a_received(self, customer, admin_user):
+        order, quote = self._setup(customer, admin_user)
+        assert order.status == OrderStatus.QUOTED
+        QuoteService.reject_quote(quote=quote, user=customer, reason="Muy caro")
+        order.refresh_from_db()
+        assert order.status == OrderStatus.RECEIVED
+
+    def test_se_puede_recotizar_tras_rechazo(self, customer, admin_user):
+        """El pedido no debe quedar bloqueado para recibir una nueva cotización."""
+        order, quote = self._setup(customer, admin_user)
+        QuoteService.reject_quote(quote=quote, user=customer, reason="Muy caro")
+        order.refresh_from_db()
+        new_quote = QuoteService.create_quote(
+            order=order,
+            weight_grams=Decimal("200.00"),
+            print_time_hours=Decimal("10.00"),
+            shipping_cost=Decimal("0.00"),
+            created_by=admin_user,
+        )
+        order.refresh_from_db()
+        assert order.status == OrderStatus.QUOTED
+        assert new_quote.quote_status == QuoteStatus.PENDING
+
     def test_lanza_error_si_no_es_pending(self, customer, admin_user):
         order = _make_order(customer, status=OrderStatus.QUOTED)
         quote = _make_quote_direct(order, admin_user, status=QuoteStatus.EXPIRED)
@@ -596,6 +885,13 @@ class TestExpireQuote:
         QuoteService.expire_quote(quote=quote, admin=admin_user)
         quote.refresh_from_db()
         assert quote.quote_status == QuoteStatus.EXPIRED
+
+    def test_pedido_regresa_a_received(self, customer, admin_user):
+        order = _make_order(customer, status=OrderStatus.QUOTED)
+        quote = _make_quote_direct(order, admin_user, status=QuoteStatus.PENDING)
+        QuoteService.expire_quote(quote=quote, admin=admin_user)
+        order.refresh_from_db()
+        assert order.status == OrderStatus.RECEIVED
 
     def test_lanza_error_si_no_es_pending(self, customer, admin_user):
         order = _make_order(customer, status=OrderStatus.QUOTED)
