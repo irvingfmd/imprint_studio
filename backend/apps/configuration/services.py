@@ -6,7 +6,7 @@ Toda la lógica de actualización de configuración vive aquí.
 from django.db import transaction
 
 from . import selectors
-from .models import BusinessConfig, BusinessHours, Holiday, PaymentInstructions, Printer
+from .models import BusinessConfig, BusinessHours, Holiday, LaborTaskType, PaymentInstructions, Printer
 
 
 class ConfigurationService:
@@ -92,3 +92,30 @@ class ConfigurationService:
         if not printer:
             raise ValueError("Impresora no encontrada.")
         printer.delete()
+
+    @staticmethod
+    @transaction.atomic
+    def create_labor_task_type(data: dict) -> LaborTaskType:
+        """Crea una nueva categoría de mano de obra."""
+        return LaborTaskType.objects.create(**data)
+
+    @staticmethod
+    @transaction.atomic
+    def update_labor_task_type(task_type_id: str, data: dict) -> LaborTaskType:
+        """Actualiza una categoría de mano de obra."""
+        task_type = selectors.get_labor_task_type_by_id(task_type_id)
+        if not task_type:
+            raise ValueError("Categoría de mano de obra no encontrada.")
+        for field, value in data.items():
+            setattr(task_type, field, value)
+        task_type.save()
+        return task_type
+
+    @staticmethod
+    @transaction.atomic
+    def delete_labor_task_type(task_type_id: str) -> None:
+        """Elimina una categoría de mano de obra (hard delete — no es entidad crítica)."""
+        task_type = selectors.get_labor_task_type_by_id(task_type_id)
+        if not task_type:
+            raise ValueError("Categoría de mano de obra no encontrada.")
+        task_type.delete()

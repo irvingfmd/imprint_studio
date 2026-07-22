@@ -2,9 +2,11 @@
 Serializers para la app configuration.
 """
 
+from decimal import Decimal
+
 from rest_framework import serializers
 
-from .models import BusinessConfig, BusinessHours, Holiday, PaymentInstructions, Printer
+from .models import BusinessConfig, BusinessHours, Holiday, LaborTaskType, PaymentInstructions, Printer
 
 
 class BusinessConfigSerializer(serializers.ModelSerializer):
@@ -97,7 +99,18 @@ class PrinterSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Printer
-        fields = ["id", "name", "brand", "power_watts", "max_power_watts", "is_active", "created_at", "updated_at"]
+        fields = [
+            "id",
+            "name",
+            "brand",
+            "power_watts",
+            "max_power_watts",
+            "purchase_cost",
+            "estimated_lifetime_hours",
+            "is_active",
+            "created_at",
+            "updated_at",
+        ]
         read_only_fields = ["id", "created_at", "updated_at"]
 
 
@@ -108,4 +121,25 @@ class CreateUpdatePrinterSerializer(serializers.Serializer):
     brand = serializers.CharField(max_length=100, required=False, default="", allow_blank=True)
     power_watts = serializers.IntegerField(min_value=1)
     max_power_watts = serializers.IntegerField(min_value=1, required=False, allow_null=True, default=None)
+    purchase_cost = serializers.DecimalField(
+        max_digits=10, decimal_places=2, min_value=Decimal("0"), required=False, allow_null=True, default=None
+    )
+    estimated_lifetime_hours = serializers.IntegerField(min_value=1, required=False, allow_null=True, default=None)
+    is_active = serializers.BooleanField(default=True)
+
+
+class LaborTaskTypeSerializer(serializers.ModelSerializer):
+    """Categoría de mano de obra manual (ej. Post-procesado, Empaque)."""
+
+    class Meta:
+        model = LaborTaskType
+        fields = ["id", "name", "display_order", "is_active", "created_at", "updated_at"]
+        read_only_fields = ["id", "created_at", "updated_at"]
+
+
+class CreateUpdateLaborTaskTypeSerializer(serializers.Serializer):
+    """Creación y actualización de categorías de mano de obra."""
+
+    name = serializers.CharField(max_length=100)
+    display_order = serializers.IntegerField(default=0)
     is_active = serializers.BooleanField(default=True)

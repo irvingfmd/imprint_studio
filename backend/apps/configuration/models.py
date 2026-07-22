@@ -176,6 +176,12 @@ class Printer(models.Model):
     max_power_watts = models.PositiveIntegerField(null=True, blank=True)
     is_active = models.BooleanField(default=True)
 
+    # Para calcular depreciación (ver docs/business/05-cost-calculator.md).
+    # Nulos por diseño: una impresora existente sin estos datos capturados
+    # simplemente no aporta costo de depreciación hasta que el admin los llene.
+    purchase_cost = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    estimated_lifetime_hours = models.PositiveIntegerField(null=True, blank=True)
+
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -185,3 +191,31 @@ class Printer(models.Model):
 
     def __str__(self) -> str:
         return f"{self.brand} {self.name} ({self.power_watts}W)"
+
+
+class LaborTaskType(models.Model):
+    """
+    Categoría de mano de obra manual configurable por el admin
+    (ej. Post-procesado, Empaque, Soporte al cliente).
+    Se usa para capturar minutos de trabajo humano al armar una cotización.
+    """
+
+    id = models.UUIDField(
+        primary_key=True,
+        default=uuid.uuid4,
+        editable=False,
+    )
+
+    name = models.CharField(max_length=100)
+    display_order = models.IntegerField(default=0)
+    is_active = models.BooleanField(default=True)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "labor_task_types"
+        ordering = ["display_order", "name"]
+
+    def __str__(self) -> str:
+        return self.name

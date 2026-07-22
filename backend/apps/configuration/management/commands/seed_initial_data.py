@@ -16,6 +16,7 @@ class Command(BaseCommand):
         self._seed_holidays()
         self._seed_payment_instructions()
         self._seed_printers()
+        self._seed_labor_task_types()
         self.stdout.write(self.style.SUCCESS("Datos iniciales cargados correctamente."))
 
     def _seed_business_config(self):
@@ -160,3 +161,19 @@ class Command(BaseCommand):
             Printer.objects.create(brand=brand, name=name, power_watts=watts, max_power_watts=max_watts)
 
         self.stdout.write(f"printers: {len(impresoras)} impresoras creadas.")
+
+    def _seed_labor_task_types(self):
+        """
+        Crea las categorías iniciales de mano de obra manual si no existen.
+        """
+        from apps.configuration.models import LaborTaskType
+
+        if LaborTaskType.objects.exists():
+            self.stdout.write("labor_task_types: ya existen, omitiendo.")
+            return
+
+        categorias = ["Post-procesado", "Empaque", "Soporte al cliente"]
+        for order, name in enumerate(categorias):
+            LaborTaskType.objects.create(name=name, display_order=order)
+
+        self.stdout.write(f"labor_task_types: {len(categorias)} categorías creadas.")

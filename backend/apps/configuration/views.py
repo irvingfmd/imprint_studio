@@ -14,8 +14,10 @@ from .serializers import (
     BusinessConfigSerializer,
     BusinessHoursSerializer,
     CreateHolidaySerializer,
+    CreateUpdateLaborTaskTypeSerializer,
     CreateUpdatePrinterSerializer,
     HolidaySerializer,
+    LaborTaskTypeSerializer,
     PaymentInstructionsSerializer,
     PrinterSerializer,
     UpdateBusinessHoursSerializer,
@@ -200,6 +202,64 @@ class AdminPrinterDetailView(APIView):
         except ValueError as e:
             return error_response(str(e), status_code=status.HTTP_404_NOT_FOUND)
         return success_response(data={}, message="Printer deleted")
+
+
+class AdminLaborTaskTypeListCreateView(APIView):
+    """Lista todas las categorías de mano de obra y crea nuevas. Solo admin."""
+
+    permission_classes = [IsAuthenticated, IsAdmin]
+
+    def get(self, request):
+        active_only = request.query_params.get("active_only") == "true"
+        task_types = selectors.get_all_labor_task_types(active_only=active_only)
+        serializer = LaborTaskTypeSerializer(task_types, many=True)
+        return success_response(
+            data={"count": task_types.count(), "results": serializer.data},
+            message="Labor task types retrieved",
+        )
+
+    def post(self, request):
+        serializer = CreateUpdateLaborTaskTypeSerializer(data=request.data)
+        if not serializer.is_valid():
+            return error_response("Validation error", errors=serializer.errors, status_code=status.HTTP_400_BAD_REQUEST)
+
+        task_type = services.ConfigurationService.create_labor_task_type(serializer.validated_data)
+        return created_response(data=LaborTaskTypeSerializer(task_type).data, message="Labor task type created")
+
+
+class AdminLaborTaskTypeDetailView(APIView):
+    """Obtiene, actualiza o elimina una categoría de mano de obra. Solo admin."""
+
+    permission_classes = [IsAuthenticated, IsAdmin]
+
+    def get(self, request, task_type_id):
+        task_type = selectors.get_labor_task_type_by_id(str(task_type_id))
+        if not task_type:
+            return error_response("Labor task type not found", status_code=status.HTTP_404_NOT_FOUND)
+        return success_response(data=LaborTaskTypeSerializer(task_type).data, message="Labor task type retrieved")
+
+    def put(self, request, task_type_id):
+        task_type = selectors.get_labor_task_type_by_id(str(task_type_id))
+        if not task_type:
+            return error_response("Labor task type not found", status_code=status.HTTP_404_NOT_FOUND)
+
+        serializer = CreateUpdateLaborTaskTypeSerializer(data=request.data, partial=True)
+        if not serializer.is_valid():
+            return error_response("Validation error", errors=serializer.errors, status_code=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            updated = services.ConfigurationService.update_labor_task_type(str(task_type_id), serializer.validated_data)
+        except ValueError as e:
+            return error_response(str(e), status_code=status.HTTP_400_BAD_REQUEST)
+
+        return success_response(data=LaborTaskTypeSerializer(updated).data, message="Labor task type updated")
+
+    def delete(self, request, task_type_id):
+        try:
+            services.ConfigurationService.delete_labor_task_type(str(task_type_id))
+        except ValueError as e:
+            return error_response(str(e), status_code=status.HTTP_404_NOT_FOUND)
+        return success_response(data={}, message="Labor task type deleted")
 
 
 class AdminPaymentInstructionsView(APIView):

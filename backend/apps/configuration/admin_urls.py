@@ -25,4 +25,12 @@ urlpatterns = [
     path("printers/<uuid:printer_id>/", views.AdminPrinterDetailView.as_view(), name="admin-printer-detail"),
     # GET /api/v1/admin/electricity-rate-lookup/?postal_code=29000
     path("electricity-rate-lookup/", views.ElectricityRateLookupView.as_view(), name="electricity-rate-lookup"),
+    # GET/POST /api/v1/admin/labor-task-types/
+    path("labor-task-types/", views.AdminLaborTaskTypeListCreateView.as_view(), name="admin-labor-task-types"),
+    # GET/PUT/DELETE /api/v1/admin/labor-task-types/{task_type_id}/
+    path(
+        "labor-task-types/<uuid:task_type_id>/",
+        views.AdminLaborTaskTypeDetailView.as_view(),
+        name="admin-labor-task-type-detail",
+    ),
 ]

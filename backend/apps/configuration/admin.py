@@ -8,6 +8,7 @@ from apps.configuration.models import (
     BusinessConfig,
     BusinessHours,
     Holiday,
+    LaborTaskType,
     PaymentInstructions,
 )
 
@@ -33,4 +34,13 @@ class HolidayAdmin(admin.ModelAdmin):
 @admin.register(PaymentInstructions)
 class PaymentInstructionsAdmin(admin.ModelAdmin):
     list_display = ["bank_name", "account_holder", "is_active", "updated_at"]
+    readonly_fields = ["id", "created_at", "updated_at"]
+
+
+@admin.register(LaborTaskType)
+class LaborTaskTypeAdmin(admin.ModelAdmin):
+    list_display = ["name", "display_order", "is_active", "created_at"]
+    list_filter = ["is_active"]
+    search_fields = ["name"]
+    ordering = ["display_order"]
     readonly_fields = ["id", "created_at", "updated_at"]

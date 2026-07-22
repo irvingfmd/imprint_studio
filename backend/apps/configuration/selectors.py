@@ -5,7 +5,7 @@ Encapsulan las consultas a la base de datos.
 
 from django.db.models import QuerySet
 
-from .models import BusinessConfig, BusinessHours, Holiday, PaymentInstructions, Printer
+from .models import BusinessConfig, BusinessHours, Holiday, LaborTaskType, PaymentInstructions, Printer
 
 
 def get_active_business_config() -> BusinessConfig | None:
@@ -49,3 +49,16 @@ def get_all_printers(active_only: bool = False) -> QuerySet:
 def get_printer_by_id(printer_id: str) -> "Printer | None":
     """Retorna una impresora por su ID."""
     return Printer.objects.filter(id=printer_id).first()
+
+
+def get_all_labor_task_types(active_only: bool = False) -> QuerySet:
+    """Retorna todas las categorías de mano de obra."""
+    qs = LaborTaskType.objects.all()
+    if active_only:
+        qs = qs.filter(is_active=True)
+    return qs
+
+
+def get_labor_task_type_by_id(task_type_id: str) -> "LaborTaskType | None":
+    """Retorna una categoría de mano de obra por su ID."""
+    return LaborTaskType.objects.filter(id=task_type_id).first()
