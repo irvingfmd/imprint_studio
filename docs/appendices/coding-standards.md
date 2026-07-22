@@ -749,12 +749,17 @@ hotfix/*
 Usar:
 
 ```text
-feat:
-fix:
-docs:
-refactor:
-test:
-chore:
+feat:     código src agregado/quitado (cobertura de tests puede cambiar)
+fix:      corrige un bug (un test que reproduce el bug pasaría a pasar)
+refactor: cambia código src sin romper tests ni perder cobertura
+perf:     cambia código src y mejora una métrica de rendimiento
+style:    solo formato/espacios en blanco (lo que cambiaría un linter/formatter)
+docs:     cambios en markdown o comentarios
+test:     cambios solo en archivos de test
+ci:       cambios de integración continua (yml, configuración)
+build:    cambios de build o dependencias
+chore:    no encaja en las anteriores; no toca src/test/build/docs
+revert:   revierte otro commit
 ```
 
 ---
