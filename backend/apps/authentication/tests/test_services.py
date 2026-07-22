@@ -47,6 +47,30 @@ class TestRegisterService:
         assert user.is_customer is True
         assert user.is_admin is False
 
+    def test_duplicate_phone_returns_existing_user_without_error(self, customer):
+        # Evita user enumeration: no lanza excepción, retorna la cuenta existente.
+        count_before = User.objects.count()
+        user = RegisterService().register(
+            {
+                "phone": customer.phone,
+                "first_name": "Otro",
+            }
+        )
+        assert user.id == customer.id
+        assert User.objects.count() == count_before
+
+    def test_duplicate_email_registers_without_email(self, customer):
+        # El email ya pertenece a otra cuenta — se registra sin él en vez
+        # de revelar qué correos existen.
+        user = RegisterService().register(
+            {
+                "phone": "+529611000013",
+                "first_name": "OtroEmail",
+                "email": customer.email,
+            }
+        )
+        assert user.email is None
+
 
 @pytest.mark.django_db
 class TestOTPService:
@@ -74,6 +98,23 @@ class TestOTPService:
         otp1.refresh_from_db()
         assert otp1.is_used is True
         assert otp2.is_used is False
+
+    def test_en_produccion_envia_el_otp_por_whatsapp(self, settings):
+        # DEBUG=False debe llamar a WhatsAppService.send_message con el
+        # código en claro — antes de este fix, producción solo dejaba un
+        # log y no notificaba a nadie.
+        from unittest.mock import patch
+
+        settings.DEBUG = False
+        self._create_user("+529611000022")
+
+        with patch("apps.notifications.services.WhatsAppService.send_message") as send_mock:
+            otp = OTPService().generate_and_send("+529611000022")
+
+        send_mock.assert_called_once()
+        called_phone, called_message = send_mock.call_args[0]
+        assert called_phone == "+529611000022"
+        assert otp._raw_code in called_message
 
     def test_correct_otp_returns_user(self):
         # Caso 5: OTP correcto → JWT generado

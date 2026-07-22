@@ -27,7 +27,7 @@ from apps.authentication.serializers import (
 from apps.authentication.services import JWTService, OTPService, RegisterService
 from core.permissions import IsAdmin
 from core.responses import created_response, error_response, success_response
-from core.throttles import OTPSendThrottle, OTPVerifyThrottle
+from core.throttles import OTPSendThrottle, OTPVerifyThrottle, RegisterThrottle
 
 logger = logging.getLogger(__name__)
 
@@ -39,6 +39,7 @@ class RegisterView(APIView):
     """
 
     permission_classes = [AllowAny]
+    throttle_classes = [RegisterThrottle]
 
     def post(self, request: Request) -> Response:
         serializer = RegisterSerializer(data=request.data)
@@ -249,7 +250,7 @@ class AdminCustomerPaymentHistoryView(APIView):
 
         from apps.payments.serializers import PaymentSerializer
 
-        serializer = PaymentSerializer(payments[:50], many=True)
+        serializer = PaymentSerializer(payments[:50], many=True, context={"request": request})
 
         return success_response(
             data={

@@ -28,3 +28,25 @@ class OTPVerifyThrottle(AnonRateThrottle):
         if settings.DEBUG:
             return True
         return super().allow_request(request, view)
+
+
+class RegisterThrottle(AnonRateThrottle):
+    """Máximo 10 registros por hora por IP."""
+
+    scope = "register"
+
+    def allow_request(self, request, view):
+        if settings.DEBUG:
+            return True
+        return super().allow_request(request, view)
+
+
+class QuoteEstimateThrottle(AnonRateThrottle):
+    """Máximo 20 cotizaciones exprés (con procesamiento de STL) por hora por IP."""
+
+    scope = "quote_estimate"
+
+    def allow_request(self, request, view):
+        if settings.DEBUG:
+            return True
+        return super().allow_request(request, view)

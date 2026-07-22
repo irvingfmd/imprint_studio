@@ -44,8 +44,10 @@ class TestRegisterView:
         assert resp.status_code == 201
         assert User.objects.filter(phone="+529611200001").exists()
 
-    def test_duplicate_phone_returns_400(self, api_client, customer):
-        # Caso 2: teléfono duplicado
+    def test_duplicate_phone_returns_201_without_creating_account(self, api_client, customer):
+        # Caso 2: teléfono duplicado — responde igual que un registro exitoso
+        # para evitar user enumeration, sin crear una cuenta nueva.
+        count_before = User.objects.count()
         resp = api_client.post(
             REGISTER_URL,
             {
@@ -53,10 +55,12 @@ class TestRegisterView:
                 "first_name": "Otro",
             },
         )
-        assert resp.status_code == 400
+        assert resp.status_code == 201
+        assert User.objects.count() == count_before
 
-    def test_duplicate_email_returns_400(self, api_client, customer):
-        # Caso 3: email duplicado
+    def test_duplicate_email_returns_201_without_email(self, api_client, customer):
+        # Caso 3: email duplicado — la cuenta se crea sin el email en vez
+        # de revelar que ese correo ya existe.
         resp = api_client.post(
             REGISTER_URL,
             {
@@ -65,7 +69,8 @@ class TestRegisterView:
                 "email": customer.email,
             },
         )
-        assert resp.status_code == 400
+        assert resp.status_code == 201
+        assert User.objects.get(phone="+529611200002").email is None
 
     def test_phone_without_e164_format_returns_400(self, api_client):
         resp = api_client.post(

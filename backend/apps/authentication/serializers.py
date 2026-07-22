@@ -6,7 +6,6 @@ para los endpoints de registro, OTP y JWT.
 """
 
 from rest_framework import serializers
-from rest_framework.validators import UniqueValidator
 
 from apps.authentication.models import User, UserRole
 
@@ -15,44 +14,31 @@ class RegisterSerializer(serializers.ModelSerializer):
     """
     Serializer para registro de nuevos usuarios.
     Endpoint: POST /api/v1/auth/register/
+
+    No valida si el teléfono o email ya existen — eso lo maneja
+    RegisterService de forma silenciosa para evitar user enumeration
+    (la vista siempre responde 201, exista o no la cuenta).
     """
 
     class Meta:
         model = User
         fields = ["phone", "email", "first_name", "last_name"]
+        # phone/email son unique=True en el modelo — DRF agregaría un
+        # UniqueValidator implícito que reabriría el user enumeration.
         extra_kwargs = {
-            "phone": {
-                "validators": [
-                    UniqueValidator(
-                        queryset=User.objects.all(),
-                        message="Este teléfono ya está registrado.",
-                    )
-                ],
-            },
-            "email": {
-                "validators": [
-                    UniqueValidator(
-                        queryset=User.objects.filter(email__isnull=False),
-                        message="Este email ya está registrado.",
-                    )
-                ],
-            },
+            "phone": {"validators": []},
+            "email": {"validators": []},
         }
 
     def validate_email(self, value: str) -> str | None:
         """
-        Valida que el email no esté registrado.
         Convierte string vacío a None para respetar el unique constraint.
         """
-        if not value:
-            return None
-        if User.objects.filter(email=value).exists():
-            raise serializers.ValidationError("Este email ya está registrado.")
-        return value
+        return value or None
 
     def validate_phone(self, value: str) -> str:
         """
-        Valida formato E.164 y que el teléfono no esté registrado.
+        Valida solo el formato E.164 (la existencia la resuelve el servicio).
         """
         if not value.startswith("+"):
             raise serializers.ValidationError("El teléfono debe estar en formato E.164. Ejemplo: +5219611234567")
@@ -60,8 +46,6 @@ class RegisterSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("El teléfono solo debe contener dígitos después del símbolo +.")
         if len(value) < 10 or len(value) > 16:
             raise serializers.ValidationError("El teléfono debe tener entre 10 y 16 caracteres.")
-        if User.objects.filter(phone=value).exists():
-            raise serializers.ValidationError("Este teléfono ya está registrado.")
         return value
 
 

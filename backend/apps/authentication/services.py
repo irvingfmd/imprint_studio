@@ -38,12 +38,28 @@ class RegisterService:
     def register(self, validated_data: dict) -> User:
         """
         Crea un nuevo usuario cliente.
+        Si el teléfono ya está registrado, no hace nada y retorna la cuenta
+        existente — la vista responde igual en ambos casos para evitar
+        user enumeration (el cliente ya registrado simplemente continúa
+        al flujo de OTP para iniciar sesión).
         """
+        existing = User.objects.filter(phone=validated_data["phone"]).first()
+        if existing:
+            logger.info("Registro repetido ignorado: %s", existing.phone)
+            return existing
+
+        # El email es un dato secundario (no es USERNAME_FIELD). Si ya
+        # pertenece a otra cuenta, se registra sin él en vez de revelar
+        # qué correos existen en el sistema.
+        email = validated_data.get("email")
+        if email and User.objects.filter(email=email).exists():
+            email = None
+
         user = User.objects.create_user(
             phone=validated_data["phone"],
             first_name=validated_data["first_name"],
             last_name=validated_data.get("last_name", ""),
-            email=validated_data.get("email"),
+            email=email,
         )
 
         logger.info("Usuario registrado: %s", user.phone)
@@ -166,9 +182,19 @@ class OTPService:
             print("=" * 40 + "\n", flush=True)
             logger.info("OTP para %s: %s", phone, code)
         else:
-            # En producción enviar por WhatsApp.
-            # TODO: Implementar WhatsAppNotificationService
-            logger.info("OTP generado para %s (producción)", phone)
+            # En producción enviar por WhatsApp. Sin credenciales configuradas
+            # (WHATSAPP_ACCESS_TOKEN/WHATSAPP_PHONE_ID), WhatsAppService hace
+            # no-op y solo registra el intento — no lanza error para no
+            # romper el flujo de registro/login mientras se tramita Meta
+            # Business API.
+            from apps.notifications.services import WhatsAppService
+
+            expiry_minutes = getattr(settings, "OTP_EXPIRY_MINUTES", 10)
+            message = (
+                f"Tu código de verificación de IMPRINT Studio es: {code}\n"
+                f"Vence en {expiry_minutes} minutos. No lo compartas con nadie."
+            )
+            WhatsAppService.send_message(phone, message)
 
 
 class JWTService:

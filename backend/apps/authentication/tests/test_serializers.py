@@ -36,7 +36,9 @@ class TestRegisterSerializer:
         assert not s.is_valid()
         assert "phone" in s.errors
 
-    def test_duplicate_email_is_invalid(self, customer):
+    def test_duplicate_email_is_valid_at_serializer_level(self, customer):
+        # La duplicidad de email/teléfono no se valida aquí — la resuelve
+        # RegisterService de forma silenciosa para evitar user enumeration.
         s = RegisterSerializer(
             data={
                 "phone": "+529611300002",
@@ -44,18 +46,16 @@ class TestRegisterSerializer:
                 "email": customer.email,
             }
         )
-        assert not s.is_valid()
-        assert "email" in s.errors
+        assert s.is_valid(), s.errors
 
-    def test_duplicate_phone_is_invalid(self, customer):
+    def test_duplicate_phone_is_valid_at_serializer_level(self, customer):
         s = RegisterSerializer(
             data={
                 "phone": customer.phone,
                 "first_name": "Otro",
             }
         )
-        assert not s.is_valid()
-        assert "phone" in s.errors
+        assert s.is_valid(), s.errors
 
 
 class TestSendOTPSerializer:
