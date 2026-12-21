@@ -1,4 +1,4 @@
-const CACHE_NAME = 'imprint-v1'
+const CACHE_NAME = 'tonko-v1'
 const STATIC_ASSETS = ['/', '/index.html', '/manifest.json']
 
 self.addEventListener('install', (event) => {
@@ -40,5 +40,39 @@ self.addEventListener('fetch', (event) => {
   // Cache-first para assets estáticos
   event.respondWith(
     caches.match(request).then((cached) => cached || fetch(request))
+  )
+})
+
+// Notificaciones push — el payload lo arma WebPushService en el backend
+// como JSON {title, body} (ver apps/notifications/services.py).
+self.addEventListener('push', (event) => {
+  let data = { title: 'Tonko', body: 'Tienes una actualización.' }
+  if (event.data) {
+    try {
+      data = event.data.json()
+    } catch {
+      data.body = event.data.text()
+    }
+  }
+
+  event.waitUntil(
+    self.registration.showNotification(data.title, {
+      body: data.body,
+      icon: '/icons/icon-192.png',
+      badge: '/icons/icon-192.png',
+    })
+  )
+})
+
+// Clic en la notificación: enfoca una pestaña ya abierta de la app, o abre una nueva.
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close()
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientsList) => {
+      for (const client of clientsList) {
+        if ('focus' in client) return client.focus()
+      }
+      if (self.clients.openWindow) return self.clients.openWindow('/')
+    })
   )
 })

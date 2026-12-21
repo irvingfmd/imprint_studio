@@ -1,5 +1,5 @@
 """
-Servicios de notificaciones para Imprint Studio.
+Servicios de notificaciones para Tonko.
 
 WhatsAppService: mensajes vía WhatsApp Business Cloud API.
 EmailService: correos vía django.core.mail (SMTP configurable).
@@ -83,6 +83,54 @@ class EmailService:
             return False
 
 
+class WebPushService:
+    """
+    Notificaciones push del navegador (Web Push API) — canal adicional para
+    que el cliente/admin se entere de un cambio sin tener que entrar a la
+    plataforma. Sin VAPID_PUBLIC_KEY/VAPID_PRIVATE_KEY configuradas en el
+    .env, esto no hace nada (mismo patrón que ANTHROPIC_API_KEY/SENTRY_DSN
+    — el proyecto no depende de tenerlas para funcionar). Generarlas con:
+    python manage.py generate_vapid_keys
+    """
+
+    @classmethod
+    def is_configured(cls) -> bool:
+        return bool(settings.VAPID_PUBLIC_KEY and settings.VAPID_PRIVATE_KEY)
+
+    @classmethod
+    def send_to_user(cls, user, title: str, body: str) -> None:
+        if not cls.is_configured():
+            return
+
+        import json
+
+        from pywebpush import WebPushException, webpush
+
+        from .selectors import get_subscriptions_for_user
+
+        subscriptions = get_subscriptions_for_user(str(user.id))
+        for sub in subscriptions:
+            try:
+                webpush(
+                    subscription_info={
+                        "endpoint": sub.endpoint,
+                        "keys": {"p256dh": sub.p256dh_key, "auth": sub.auth_key},
+                    },
+                    data=json.dumps({"title": title, "body": body}),
+                    vapid_private_key=settings.VAPID_PRIVATE_KEY,
+                    vapid_claims={"sub": f"mailto:{settings.VAPID_CLAIM_EMAIL}"},
+                )
+            except WebPushException as exc:
+                # 404/410: el navegador invalidó esa suscripción (el usuario
+                # desinstaló la PWA, borró datos del sitio, etc.) — se limpia
+                # en vez de seguir intentando enviarle para siempre.
+                status_code = exc.response.status_code if exc.response is not None else None
+                if status_code in (404, 410):
+                    sub.delete()
+                else:
+                    logger.error("Error enviando push a %s: %s", user.id, exc)
+
+
 class NotificationService:
     """
     Notificaciones de negocio de alto nivel.
@@ -93,7 +141,7 @@ class NotificationService:
 
     @classmethod
     def _notify_customer(cls, order, message: str, email_subject: str) -> None:
-        """Envía la notificación por WhatsApp y opcionalmente por email."""
+        """Envía la notificación por WhatsApp, email y push (los que apliquen)."""
         customer = order.customer
         WhatsAppService.send_message(customer.phone, message)
         if customer.email:
@@ -103,13 +151,14 @@ class NotificationService:
                 body=message,
                 to_name=customer.first_name,
             )
+        WebPushService.send_to_user(customer, email_subject, message)
 
     @classmethod
     def notify_quote_ready(cls, order) -> None:
         """Cotización generada y lista para que el cliente la revise."""
         msg = (
             f"Hola {order.customer.first_name}, tu cotización para «{order.title}» ya está lista. "
-            "Ingresa a la plataforma para revisarla y aceptarla o rechazarla."
+            "En un momento te mando el PDF por WhatsApp para que la revises."
         )
         cls._notify_customer(order, msg, f"Tu cotización está lista — {order.title}")
 
@@ -127,7 +176,7 @@ class NotificationService:
         """Comprobante de pago rechazado por el administrador."""
         msg = (
             f"Hola {order.customer.first_name}, tu comprobante de pago para «{order.title}» "
-            "no pudo verificarse. Por favor sube uno nuevo o contáctanos."
+            "no pudo verificarse. Por favor mándame otro comprobante por WhatsApp."
         )
         cls._notify_customer(order, msg, f"Comprobante rechazado — {order.title}")
 
@@ -195,22 +244,63 @@ class NotificationService:
         cls._notify_customer(order, msg, f"Recordatorio de anticipo — {order.title}")
 
     @classmethod
-    def notify_admin_new_order(cls, order) -> None:
-        """Notifica a los administradores que hay un nuevo pedido."""
+    def _notify_admins(cls, message: str, email_subject: str) -> None:
+        """Envía un mensaje a todos los administradores activos."""
         from apps.authentication.models import User, UserRole
 
         admins = User.objects.filter(role=UserRole.ADMIN, is_active=True)
+        for admin in admins:
+            WhatsAppService.send_message(admin.phone, message)
+            if admin.email:
+                EmailService.send_email(
+                    to_email=admin.email,
+                    subject=email_subject,
+                    body=message,
+                    to_name=admin.first_name,
+                )
+            WebPushService.send_to_user(admin, email_subject, message)
+
+    @classmethod
+    def notify_loyalty_reward(cls, customer, discount_code) -> None:
+        """Avisa al cliente que ganó un código de descuento por lealtad."""
+        value = discount_code.discount_value
+        pct = int(value) if value == value.to_integral_value() else value
+        msg = (
+            f"¡Felicidades {customer.first_name}! Por tus pedidos entregados con nosotros "
+            f"ganaste un código de descuento del {pct}%: "
+            f"{discount_code.code}. Úsalo en tu próxima cotización."
+        )
+        WhatsAppService.send_message(customer.phone, msg)
+        if customer.email:
+            EmailService.send_email(
+                to_email=customer.email,
+                subject="¡Ganaste un descuento por tu lealtad!",
+                body=msg,
+                to_name=customer.first_name,
+            )
+        WebPushService.send_to_user(customer, "¡Ganaste un descuento por tu lealtad!", msg)
+
+    @classmethod
+    def notify_admin_new_order(cls, order) -> None:
+        """Notifica a los administradores que hay un nuevo pedido."""
         msg = (
             f"Nuevo pedido recibido: «{order.title}» "
             f"de {order.customer.first_name} ({order.customer.phone}). "
             f"Tipo: {order.request_type}."
         )
-        for admin in admins:
-            WhatsAppService.send_message(admin.phone, msg)
-            if admin.email:
-                EmailService.send_email(
-                    to_email=admin.email,
-                    subject=f"Nuevo pedido — {order.title}",
-                    body=msg,
-                    to_name=admin.first_name,
-                )
+        cls._notify_admins(msg, f"Nuevo pedido — {order.title}")
+
+    @classmethod
+    def notify_admin_balance_overdue(cls, order, days_overdue: int) -> None:
+        """
+        Avisa a los administradores que un pedido lleva más de
+        balance_deadline_days en PENDING_BALANCE sin liquidarse — requiere
+        intervención humana, el sistema nunca cancela por saldo vencido
+        (ver docs/business/06-payments-and-refunds.md).
+        """
+        msg = (
+            f"Saldo pendiente vencido: «{order.title}» de {order.customer.first_name} "
+            f"({order.customer.phone}) lleva {days_overdue} día(s) en espera de pago. "
+            "Requiere seguimiento manual."
+        )
+        cls._notify_admins(msg, f"Saldo vencido — {order.title}")

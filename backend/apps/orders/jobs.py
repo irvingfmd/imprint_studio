@@ -170,3 +170,72 @@ def remind_pending_deposits() -> None:
 
     if sent:
         logger.info("Scheduler: %d recordatorio(s) de anticipo enviado(s).", sent)
+
+
+def notify_overdue_balances() -> None:
+    """
+    Avisa a los administradores de pedidos en PENDING_BALANCE que superaron
+    balance_deadline_days sin liquidarse. Nunca cancela — la regla oficial
+    (docs/business/06-payments-and-refunds.md) exige intervención humana
+    para el saldo, a diferencia del anticipo. Solo notifica una vez por
+    pedido.
+    """
+    from django.db import IntegrityError, transaction
+
+    from apps.configuration.selectors import get_active_business_config
+    from apps.notifications.services import NotificationService
+    from apps.orders.models import EventType, Order, OrderEvent, OrderStatus
+    from apps.production.models import ProductionHistory
+
+    config = get_active_business_config()
+    if not config:
+        return
+
+    days = int(config.balance_deadline_days)
+    deadline = timezone.now() - timedelta(days=days)
+
+    pending_since_sq = (
+        ProductionHistory.objects.filter(
+            order=OuterRef("pk"),
+            new_status=OrderStatus.PENDING_BALANCE,
+        )
+        .order_by("-changed_at")
+        .values("changed_at")[:1]
+    )
+
+    overdue = (
+        Order.objects.filter(status=OrderStatus.PENDING_BALANCE, is_deleted=False)
+        .annotate(pending_since=Subquery(pending_since_sq))
+        .filter(pending_since__lt=deadline)
+    )
+
+    sent = 0
+    for order in overdue:
+        already_notified = OrderEvent.objects.filter(
+            order=order,
+            event_type=EventType.BALANCE_OVERDUE_NOTIFIED,
+        ).exists()
+        if already_notified:
+            continue
+
+        try:
+            with transaction.atomic():
+                event = OrderEvent.objects.create(
+                    order=order,
+                    event_type=EventType.BALANCE_OVERDUE_NOTIFIED,
+                    event_description="Administradores notificados de saldo vencido.",
+                    metadata={"days_overdue": days},
+                    created_by=None,
+                )
+        except IntegrityError:
+            continue
+
+        try:
+            NotificationService.notify_admin_balance_overdue(order, days)
+            sent += 1
+        except Exception as exc:
+            logger.error("Error al notificar saldo vencido del pedido %s: %s", order.id, exc)
+            event.delete()
+
+    if sent:
+        logger.info("Scheduler: %d aviso(s) de saldo vencido enviado(s) a administradores.", sent)

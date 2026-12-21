@@ -10,7 +10,12 @@ import pytest
 from django.utils import timezone
 
 from apps.configuration.models import BusinessConfig
-from apps.orders.jobs import cancel_expired_deposits, expire_pending_quotes, remind_pending_deposits
+from apps.orders.jobs import (
+    cancel_expired_deposits,
+    expire_pending_quotes,
+    notify_overdue_balances,
+    remind_pending_deposits,
+)
 from apps.orders.models import EventType, Order, OrderEvent, OrderStatus, RequestType
 from apps.production.models import ProductionHistory
 
@@ -335,6 +340,124 @@ class TestRemindPendingDeposits:
         remind_pending_deposits()
 
         assert not OrderEvent.objects.filter(order=order, event_type=EventType.DEPOSIT_REMINDER).exists()
+
+
+def _make_pending_balance_order(customer) -> Order:
+    return Order.objects.create(
+        customer=customer,
+        request_type=RequestType.REFERENCE,
+        title="Pedido saldo",
+        description="Test scheduler",
+        quantity=1,
+        priority="NORMAL",
+        status=OrderStatus.PENDING_BALANCE,
+    )
+
+
+def _register_balance_transition(order, admin_user, days_ago: int) -> None:
+    entry = ProductionHistory.objects.create(
+        order=order,
+        previous_status=OrderStatus.READY,
+        new_status=OrderStatus.PENDING_BALANCE,
+        changed_by=admin_user,
+    )
+    ProductionHistory.objects.filter(pk=entry.pk).update(changed_at=timezone.now() - timedelta(days=days_ago))
+
+
+@pytest.mark.django_db
+class TestNotifyOverdueBalances:
+    """
+    business_config trae balance_deadline_days=7 — se notifica al admin
+    cuando el pedido lleva más de 7 días en PENDING_BALANCE. Nunca cancela
+    (docs/business/06-payments-and-refunds.md exige intervención humana).
+    """
+
+    def test_notifica_pasado_el_plazo(self, customer, admin_user):
+        order = _make_pending_balance_order(customer)
+        _register_balance_transition(order, admin_user, days_ago=8)
+
+        notify_overdue_balances()
+
+        assert OrderEvent.objects.filter(order=order, event_type=EventType.BALANCE_OVERDUE_NOTIFIED).exists()
+
+    def test_no_notifica_antes_del_plazo(self, customer, admin_user):
+        order = _make_pending_balance_order(customer)
+        _register_balance_transition(order, admin_user, days_ago=5)
+
+        notify_overdue_balances()
+
+        assert not OrderEvent.objects.filter(order=order, event_type=EventType.BALANCE_OVERDUE_NOTIFIED).exists()
+
+    def test_no_notifica_dos_veces(self, customer, admin_user):
+        order = _make_pending_balance_order(customer)
+        _register_balance_transition(order, admin_user, days_ago=8)
+
+        notify_overdue_balances()
+        notify_overdue_balances()
+
+        assert OrderEvent.objects.filter(order=order, event_type=EventType.BALANCE_OVERDUE_NOTIFIED).count() == 1
+
+    def test_constraint_impide_eventos_duplicados(self, customer, admin_user):
+        from django.db import IntegrityError
+
+        order = _make_pending_balance_order(customer)
+        OrderEvent.objects.create(
+            order=order,
+            event_type=EventType.BALANCE_OVERDUE_NOTIFIED,
+            event_description="Primer aviso",
+            created_by=None,
+        )
+        with pytest.raises(IntegrityError):
+            OrderEvent.objects.create(
+                order=order,
+                event_type=EventType.BALANCE_OVERDUE_NOTIFIED,
+                event_description="Aviso duplicado — otro worker",
+                created_by=None,
+            )
+
+    def test_reintenta_en_la_siguiente_corrida_si_falla_el_envio(self, customer, admin_user, monkeypatch):
+        from apps.notifications.services import NotificationService
+
+        order = _make_pending_balance_order(customer)
+        _register_balance_transition(order, admin_user, days_ago=8)
+
+        monkeypatch.setattr(
+            NotificationService,
+            "notify_admin_balance_overdue",
+            classmethod(lambda cls, *a, **kw: (_ for _ in ()).throw(RuntimeError("WhatsApp caído"))),
+        )
+        notify_overdue_balances()
+        assert not OrderEvent.objects.filter(order=order, event_type=EventType.BALANCE_OVERDUE_NOTIFIED).exists()
+
+        monkeypatch.undo()
+        notify_overdue_balances()
+        assert OrderEvent.objects.filter(order=order, event_type=EventType.BALANCE_OVERDUE_NOTIFIED).exists()
+
+    def test_ignores_orders_in_other_statuses(self, customer, admin_user):
+        order = Order.objects.create(
+            customer=customer,
+            request_type=RequestType.REFERENCE,
+            title="Pedido PRINTING",
+            description="Test",
+            quantity=1,
+            priority="NORMAL",
+            status=OrderStatus.PRINTING,
+        )
+
+        notify_overdue_balances()
+
+        assert not OrderEvent.objects.filter(order=order, event_type=EventType.BALANCE_OVERDUE_NOTIFIED).exists()
+
+    def test_does_nothing_without_active_config(self, customer, admin_user, business_config):
+        business_config.is_active = False
+        business_config.save()
+
+        order = _make_pending_balance_order(customer)
+        _register_balance_transition(order, admin_user, days_ago=8)
+
+        notify_overdue_balances()
+
+        assert not OrderEvent.objects.filter(order=order, event_type=EventType.BALANCE_OVERDUE_NOTIFIED).exists()
 
 
 @pytest.mark.django_db
