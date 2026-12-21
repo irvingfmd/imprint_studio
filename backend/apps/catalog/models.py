@@ -1,0 +1,63 @@
+"""
+Catálogo de productos propios: cuánto cuesta producir cada pieza y para qué
+fecha importante se vende.
+"""
+
+from decimal import Decimal
+
+from django.db import models
+
+from core.models import BaseModel
+
+
+class Season(models.TextChoices):
+    """Fechas comerciales de México. La fecha exacta se calcula en services.py."""
+
+    ALL_YEAR = "ALL_YEAR", "Todo el año"
+    THREE_KINGS = "THREE_KINGS", "Día de Reyes"
+    VALENTINES = "VALENTINES", "San Valentín"
+    CHILDRENS_DAY = "CHILDRENS_DAY", "Día del Niño"
+    MOTHERS_DAY = "MOTHERS_DAY", "Día de las Madres"
+    FATHERS_DAY = "FATHERS_DAY", "Día del Padre"
+    INDEPENDENCE = "INDEPENDENCE", "Fiestas patrias"
+    DAY_OF_THE_DEAD = "DAY_OF_THE_DEAD", "Halloween y Día de Muertos"
+    CHRISTMAS = "CHRISTMAS", "Navidad"
+
+
+class Product(BaseModel):
+    """
+    Producto del catálogo. Gramos y horas son por pieza (total de la placa entre
+    piezas por placa), tal como salen de Bambu Studio.
+    """
+
+    name = models.CharField(max_length=150)
+    season = models.CharField(max_length=20, choices=Season.choices, default=Season.ALL_YEAR)
+    material = models.ForeignKey(
+        "materials.Material", on_delete=models.SET_NULL, null=True, blank=True, related_name="catalog_products"
+    )
+    printer = models.ForeignKey(
+        "configuration.Printer", on_delete=models.SET_NULL, null=True, blank=True, related_name="catalog_products"
+    )
+    grams_per_piece = models.DecimalField(max_digits=8, decimal_places=2)
+    print_hours_per_piece = models.DecimalField(max_digits=8, decimal_places=3)
+    pieces_per_plate = models.PositiveSmallIntegerField(default=1)
+    labor_minutes_per_piece = models.DecimalField(max_digits=6, decimal_places=2, default=Decimal("0"))
+    # Hilo, gancho, bolsa: lo que se gasta por pieza fuera de la impresora.
+    extra_cost_per_piece = models.DecimalField(max_digits=8, decimal_places=2, default=Decimal("0"))
+    # Paquetes a precio de público con descuento: [{"pieces": 4, "discount_percentage": "10"}].
+    bundles = models.JSONField(default=list, blank=True)
+    # Totales del archivo tal como se capturaron (para que "Editar" muestre lo mismo).
+    # Solo informativos: el precio usa los campos por pieza.
+    total_grams = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    total_print_hours = models.DecimalField(max_digits=10, decimal_places=3, null=True, blank=True)
+    total_pieces = models.PositiveIntegerField(null=True, blank=True)
+    notes = models.TextField(blank=True, default="")
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        db_table = "catalog_products"
+        ordering = ["season", "name"]
+        indexes = [models.Index(fields=["season", "is_active"])]
+
+    def __str__(self) -> str:
+        return self.name

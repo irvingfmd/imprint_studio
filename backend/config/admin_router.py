@@ -9,11 +9,14 @@ from django.urls import include, path
 
 from apps.orders.views import AdminExportOrdersCSVView
 from apps.payments.views import AdminExportPaymentsCSVView
+from apps.quotes.views import AdminProfitabilityReportView
 
 urlpatterns = [
     # Exportaciones CSV
     path("export/orders/", AdminExportOrdersCSVView.as_view(), name="admin-export-orders"),
     path("export/payments/", AdminExportPaymentsCSVView.as_view(), name="admin-export-payments"),
+    # Reportes
+    path("reports/profitability/", AdminProfitabilityReportView.as_view(), name="admin-report-profitability"),
     # Pedidos
     path("orders/", include("apps.orders.admin_urls")),
     # Cotizaciones
@@ -38,4 +41,6 @@ urlpatterns = [
     path("materials/", include("apps.materials.admin_urls")),
     # Descuentos
     path("discounts/", include("apps.loyalty.admin_urls")),
+    # Catálogo de productos por temporada
+    path("catalog/", include("apps.catalog.admin_urls")),
 ]

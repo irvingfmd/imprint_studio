@@ -1,0 +1,155 @@
+"""
+Lógica del catálogo: costo y tres precios por pieza, próximas fechas
+comerciales y lectura de archivos laminados de Bambu Studio.
+"""
+
+from datetime import date, timedelta
+from decimal import ROUND_CEILING, ROUND_HALF_UP, Decimal
+from typing import Any
+
+from apps.configuration.models import BusinessConfig
+from apps.configuration.services import tier_margins
+
+from .models import Product, Season
+
+# Márgenes por tipo de cliente (decisión del dueño, 2026-11). Mismos que la calculadora.
+
+# ponytail: 6 semanas fijas para producir y publicar antes de cada fecha;
+# volverlo configurable por temporada si alguna necesita más tiempo.
+PRODUCTION_LEAD_DAYS = 42
+
+# Fechas fijas (mes, día). Día del Padre se calcula aparte: 3er domingo de junio.
+_FIXED_DATES: dict[str, tuple[int, int]] = {
+    Season.THREE_KINGS: (1, 6),
+    Season.VALENTINES: (2, 14),
+    Season.CHILDRENS_DAY: (4, 30),
+    Season.MOTHERS_DAY: (5, 10),
+    Season.INDEPENDENCE: (9, 15),
+    Season.DAY_OF_THE_DEAD: (10, 31),
+    Season.CHRISTMAS: (12, 25),
+}
+
+_CENT = Decimal("0.01")
+
+
+def _season_date(season: str, year: int) -> date:
+    if season == Season.FATHERS_DAY:
+        june_first = date(year, 6, 1)
+        first_sunday = june_first + timedelta(days=(6 - june_first.weekday()) % 7)
+        return first_sunday + timedelta(weeks=2)
+    month, day = _FIXED_DATES[season]
+    return date(year, month, day)
+
+
+def next_season_date(season: str, today: date) -> date:
+    """Próxima vez que cae la fecha, contando hoy."""
+    this_year = _season_date(season, today.year)
+    return this_year if this_year >= today else _season_date(season, today.year + 1)
+
+
+def get_upcoming_seasons(today: date) -> list[dict[str, Any]]:
+    """Fechas comerciales ordenadas por cercanía, con cuándo empezar a producir."""
+    counts: dict[str, int] = {}
+    for season in Product.objects.filter(is_active=True).values_list("season", flat=True):
+        counts[season] = counts.get(season, 0) + 1
+
+    rows = []
+    for season in Season:
+        if season == Season.ALL_YEAR:
+            continue
+        event = next_season_date(season, today)
+        start = event - timedelta(days=PRODUCTION_LEAD_DAYS)
+        rows.append(
+            {
+                "season": season.value,
+                "label": season.label,
+                "date": event,
+                "days_left": (event - today).days,
+                "start_production_on": start,
+                "should_be_producing": today >= start,
+                "product_count": counts.get(season.value, 0),
+            }
+        )
+    return sorted(rows, key=lambda r: r["date"])
+
+
+def calculate_product_prices(product: Product, config: BusinessConfig | None) -> dict[str, Any]:
+    """
+    Costo real por pieza y los tres precios. Toma las tarifas de BusinessConfig
+    (luz, mano de obra, % de fallas) y de la impresora (watts, depreciación).
+    Sin BusinessConfig solo cuenta material, depreciación y extras.
+    """
+    grams = product.grams_per_piece
+    hours = product.print_hours_per_piece
+
+    if product.material:
+        price_per_kg = product.material.price_per_kg
+    else:
+        price_per_kg = config.material_cost_per_kg if config else Decimal("0")
+    material = grams / 1000 * price_per_kg
+
+    energy = Decimal("0")
+    depreciation = Decimal("0")
+    printer = product.printer
+    if printer:
+        if config:
+            energy = hours * Decimal(printer.power_watts) / 1000 * config.electricity_rate_kwh
+        if printer.purchase_cost and printer.estimated_lifetime_hours:
+            depreciation = hours * printer.purchase_cost / printer.estimated_lifetime_hours
+
+    failure_pct = config.failure_percentage if config else Decimal("0")
+    labor_rate = config.labor_cost_per_hour if config else Decimal("0")
+    waste = (material + energy + depreciation) * failure_pct / 100
+    labor = product.labor_minutes_per_piece / 60 * labor_rate
+    cost = material + energy + depreciation + waste + labor + product.extra_cost_per_piece
+
+    def money(value: Decimal) -> Decimal:
+        return value.quantize(_CENT, rounding=ROUND_HALF_UP)
+
+    def up_to_peso(value: Decimal) -> Decimal:
+        # Igual que las cotizaciones: hacia arriba al peso entero.
+        return value.to_integral_value(rounding=ROUND_CEILING)
+
+    # Un precio por cada tipo de cliente activo (la misma fuente que al cotizar).
+    tiers = [
+        {"name": t["name"], "margin": t["margin"], "price": up_to_peso(cost * (1 + t["margin"] / 100))}
+        for t in tier_margins(config)
+    ]
+    lowest_price = min(t["price"] for t in tiers)
+
+    # Paquetes: precio del primer tipo de cliente (el de arriba en Configuración) con
+    # descuento por volumen. Se marca si la pieza queda abajo del precio más bajo.
+    public_exact = cost * (1 + tiers[0]["margin"] / 100)
+    bundles = []
+    for bundle in product.bundles:
+        pieces = int(bundle["pieces"])
+        discount = Decimal(str(bundle["discount_percentage"]))
+        total = up_to_peso(public_exact * pieces * (1 - discount / 100))
+        per_piece = money(total / pieces)
+        bundles.append(
+            {
+                "pieces": pieces,
+                "discount_percentage": discount,
+                "total": total,
+                "per_piece": per_piece,
+                "savings": tiers[0]["price"] * pieces - total,
+                "below_lowest_price": per_piece < lowest_price,
+            }
+        )
+
+    return {
+        "breakdown": {
+            "material": money(material),
+            "energy": money(energy),
+            "depreciation": money(depreciation),
+            "waste": money(waste),
+            "labor": money(labor),
+            "extra": money(product.extra_cost_per_piece),
+        },
+        "cost": money(cost),
+        # [{name, margin, price}] por tipo de cliente activo.
+        "tiers": tiers,
+        "bundles": bundles,
+    }
+
+

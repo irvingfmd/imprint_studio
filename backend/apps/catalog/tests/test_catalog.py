@@ -1,0 +1,186 @@
+"""Pruebas de la app catalog: precios, fechas comerciales y lectura de .gcode.3mf."""
+
+from datetime import date
+from decimal import Decimal
+
+import pytest
+
+from apps.catalog.models import Product, Season
+from apps.catalog.services import (
+    calculate_product_prices,
+    get_upcoming_seasons,
+    next_season_date,
+)
+from apps.configuration.models import BusinessConfig, Printer
+from apps.materials.models import Material, MaterialType
+
+PRODUCTS_URL = "/api/v1/admin/catalog/products/"
+UPCOMING_URL = "/api/v1/admin/catalog/upcoming/"
+
+def _make_config() -> BusinessConfig:
+    return BusinessConfig.objects.create(
+        material_cost_per_kg=Decimal("300.00"),
+        electricity_rate_kwh=Decimal("4.7000"),
+        labor_cost_per_hour=Decimal("60.00"),
+        post_processing_cost_per_gram=Decimal("0"),
+        packaging_cost=Decimal("0"),
+        failure_percentage=Decimal("10.00"),
+        profit_margin_percentage=Decimal("200.00"),  # margen Público
+        urgent_multiplier=Decimal("1.30"),
+        express_multiplier=Decimal("1.50"),
+        full_payment_discount_percentage=Decimal("5.00"),
+        deposit_deadline_hours=48,
+        balance_deadline_days=7,
+    )
+
+
+def _make_bauble() -> Product:
+    material = Material.objects.create(name="SUNLU PLA+", material_type=MaterialType.PLA, price_per_kg=Decimal("330.00"))
+    printer = Printer.objects.create(
+        name="A1", power_watts=110, purchase_cost=Decimal("9000.00"), estimated_lifetime_hours=3913
+    )
+    return Product.objects.create(
+        name="Esferas",
+        season=Season.CHRISTMAS,
+        material=material,
+        printer=printer,
+        grams_per_piece=Decimal("40.30"),
+        print_hours_per_piece=Decimal("2.890"),
+        pieces_per_plate=4,
+        labor_minutes_per_piece=Decimal("5"),
+        extra_cost_per_piece=Decimal("1.00"),
+    )
+
+
+@pytest.mark.django_db
+class TestPrices:
+    def test_costo_y_tres_precios_de_la_esfera(self):
+        result = calculate_product_prices(_make_bauble(), _make_config())
+        b = result["breakdown"]
+        assert b["material"] == Decimal("13.30")  # 40.3 g × $330/kg
+        assert b["energy"] == Decimal("1.49")  # 2.89 h × 0.11 kW × $4.70
+        assert b["depreciation"] == Decimal("6.65")  # 2.89 h × $9,000 / 3,913 h
+        assert b["waste"] == Decimal("2.14")  # 10% de lo anterior
+        assert b["labor"] == Decimal("5.00")
+        assert result["cost"] == Decimal("29.58")
+        # Tipos sembrados por la migración: Público 200, Amigos 100, Familiares 100, Mayoreo 75
+        prices = {t["name"]: t["price"] for t in result["tiers"]}
+        assert prices == {"Público": Decimal("89"), "Amigos": Decimal("60"), "Familiares": Decimal("60"), "Mayoreo": Decimal("52")}
+
+    def test_paquetes_con_descuento_y_ahorro(self):
+        product = _make_bauble()
+        product.bundles = [
+            {"pieces": 8, "discount_percentage": "15"},
+            {"pieces": 4, "discount_percentage": "50"},
+        ]
+        bundles = calculate_product_prices(product, _make_config())["bundles"]
+        caja = bundles[0]
+        # 29.58 × 3 × 8 × 0.85 = 603.43 → $604
+        assert caja["total"] == Decimal("604")
+        assert caja["per_piece"] == Decimal("75.50")
+        assert caja["savings"] == Decimal("108")  # 8 × $89 − $604
+        assert caja["below_lowest_price"] is False
+        # 50% deja la pieza en $44.50, abajo del mayoreo ($52)
+        assert bundles[1]["below_lowest_price"] is True
+
+    def test_sin_config_ni_impresora_solo_cuenta_material_y_extras(self):
+        product = _make_bauble()
+        product.printer = None
+        result = calculate_product_prices(product, None)
+        assert result["cost"] == Decimal("14.30")
+        assert result["breakdown"]["energy"] == Decimal("0.00")
+
+
+class TestSeasons:
+    def test_dia_del_padre_es_tercer_domingo_de_junio(self):
+        assert next_season_date(Season.FATHERS_DAY, date(2027, 1, 1)) == date(2027, 6, 20)
+
+    def test_fecha_ya_pasada_salta_al_siguiente_anio(self):
+        assert next_season_date(Season.VALENTINES, date(2026, 11, 16)) == date(2027, 2, 14)
+        assert next_season_date(Season.CHRISTMAS, date(2026, 12, 25)) == date(2026, 12, 25)
+
+    @pytest.mark.django_db
+    def test_proximas_fechas_ordenadas_y_aviso_de_produccion(self):
+        _make_bauble()
+        rows = get_upcoming_seasons(date(2026, 11, 16))
+        assert rows[0]["season"] == Season.CHRISTMAS
+        assert rows[0]["days_left"] == 39
+        assert rows[0]["should_be_producing"] is True
+        assert rows[0]["product_count"] == 1
+        assert all(r["season"] != Season.ALL_YEAR for r in rows)
+
+
+
+
+@pytest.mark.django_db
+class TestViews:
+    def test_admin_crea_y_lista_con_precios(self, admin_client):
+        _make_config()
+        resp = admin_client.post(
+            PRODUCTS_URL,
+            {"name": "Esfera", "season": "CHRISTMAS", "grams_per_piece": "40.3", "print_hours_per_piece": "2.89"},
+            format="json",
+        )
+        assert resp.status_code == 201
+        assert resp.data["data"]["pricing"]["tiers"][0]["name"] == "Público"
+        resp = admin_client.get(PRODUCTS_URL, {"season": "CHRISTMAS"})
+        assert resp.data["data"]["count"] == 1
+
+    def test_valida_gramos_positivos_y_temporada(self, admin_client):
+        resp = admin_client.post(
+            PRODUCTS_URL, {"name": "X", "grams_per_piece": "0", "print_hours_per_piece": "1"}, format="json"
+        )
+        assert resp.status_code == 400
+        assert admin_client.get(PRODUCTS_URL, {"season": "NOPE"}).status_code == 400
+
+    def test_guarda_paquetes_ordenados(self, admin_client):
+        resp = admin_client.post(
+            PRODUCTS_URL,
+            {
+                "name": "Esfera",
+                "grams_per_piece": "40",
+                "print_hours_per_piece": "2",
+                "bundles": [{"pieces": 8, "discount_percentage": "15"}, {"pieces": 4, "discount_percentage": "10"}],
+            },
+            format="json",
+        )
+        assert resp.status_code == 201
+        assert [b["pieces"] for b in resp.data["data"]["bundles"]] == [4, 8]
+        assert len(resp.data["data"]["pricing"]["bundles"]) == 2
+        assert Product.objects.get().bundles[0] == {"pieces": 4, "discount_percentage": "10.0"}
+
+    def test_rechaza_paquetes_invalidos(self, admin_client):
+        base = {"name": "X", "grams_per_piece": "1", "print_hours_per_piece": "1"}
+        repetidos = [{"pieces": 4, "discount_percentage": "10"}, {"pieces": 4, "discount_percentage": "5"}]
+        una_pieza = [{"pieces": 1, "discount_percentage": "10"}]
+        for bundles in (repetidos, una_pieza):
+            resp = admin_client.post(PRODUCTS_URL, {**base, "bundles": bundles}, format="json")
+            assert resp.status_code == 400
+
+    def test_cliente_no_tiene_acceso(self, auth_client):
+        assert auth_client.get(PRODUCTS_URL).status_code == 403
+        assert auth_client.get(UPCOMING_URL).status_code == 403
+
+    def test_editar_y_eliminar(self, admin_client):
+        product = _make_bauble()
+        url = f"{PRODUCTS_URL}{product.id}/"
+        assert admin_client.put(url, {"name": "Esferas rojas"}, format="json").data["data"]["name"] == "Esferas rojas"
+        assert admin_client.delete(url).status_code == 200
+        assert admin_client.get(url).status_code == 404
+
+
+
+
+@pytest.mark.django_db
+def test_vista_previa_calcula_sin_guardar(admin_client):
+    _make_config()
+    resp = admin_client.post(
+        "/api/v1/admin/catalog/products/preview/",
+        {"name": "Kit", "grams_per_piece": "100", "print_hours_per_piece": "2"},
+        format="json",
+    )
+    assert resp.status_code == 200
+    tiers = resp.data["data"]["tiers"]
+    assert [t["name"] for t in tiers] == ["Público", "Amigos", "Familiares", "Mayoreo"]
+    assert str(tiers[0]["margin"]) == "200.00"
+    assert Product.objects.count() == 0
