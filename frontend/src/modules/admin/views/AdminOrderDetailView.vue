@@ -1437,8 +1437,10 @@ async function handleDownloadClientPDF() {
 // Llena peso y tiempo con lo que trae el .gcode.3mf (todas las placas sumadas).
 const sliceColorCount = ref(0)
 const clientTiers = ref<ClientTierOption[]>([])
-function fillFromSlice({ grams, hours, colors }: { grams: number; hours: number; colors: string[] }) {
+function fillFromSlice({ grams, hours, colors, supports }: { grams: number; hours: number; colors: string[]; supports: boolean }) {
   sliceColorCount.value = colors.length
+  // Con soportes, el acabado mínimo es Básico (incluye quitarlos): Crudo no cobraría ese tiempo.
+  if (supports && quoteForm.value.finish_level < 1) quoteForm.value.finish_level = 1
   const t = hoursToDhm(hours)
   quoteForm.value.weight_grams = String(Math.round(grams * 100) / 100)
   quoteForm.value.print_time_days = t.days

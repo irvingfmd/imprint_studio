@@ -92,3 +92,12 @@ def test_parse_sliced_3mf_reports_colors_used() -> None:
         z.writestr("Metadata/slice_info.config", xml)
     buffer.seek(0)
     assert parse_sliced_3mf(buffer)[0]["colors"] == ["#000000", "#FFFFFF"]
+
+
+def test_parse_sliced_3mf_reports_supports() -> None:
+    info = SLICE_INFO.replace(
+        b'<metadata key="weight" value="210.13"/>',
+        b'<metadata key="weight" value="210.13"/>\n    <metadata key="support_used" value="true"/>',
+    )
+    assert parse_sliced_3mf(io.BytesIO(_make_3mf(info)))[0]["has_supports"] is True
+    assert parse_sliced_3mf(io.BytesIO(_make_3mf()))[0]["has_supports"] is False

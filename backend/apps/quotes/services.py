@@ -713,6 +713,8 @@ def parse_sliced_3mf(file: IO[bytes]) -> list[dict[str, Any]]:
                 "plate": index,
                 "object_names": names,
                 "colors": colors,
+                # Bambu marca support_used="true" si la placa lleva soportes: hay que quitarlos a mano
+                "has_supports": meta.get("support_used") == "true",
                 "pieces": pieces,
                 "grams_total": grams.quantize(_CENT),
                 "hours_total": hours.quantize(_MILLI),

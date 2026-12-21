@@ -460,8 +460,10 @@ onBeforeUnmount(() => clearTimeout(calcTimer))
 // Llena peso y tiempo con lo que trae el .gcode.3mf (todas las placas sumadas).
 const sliceColorCount = ref(0)
 const clientTiers = ref<ClientTierOption[]>([])
-function fillFromSlice({ grams, hours, colors }: { grams: number; hours: number; colors: string[] }) {
+function fillFromSlice({ grams, hours, colors, supports }: { grams: number; hours: number; colors: string[]; supports: boolean }) {
   sliceColorCount.value = colors.length
+  // Con soportes, el acabado mínimo es Básico (incluye quitarlos): Crudo no cobraría ese tiempo.
+  if (supports && form.value.finish_level < 1) form.value.finish_level = 1
   const t = hoursToDhm(hours)
   form.value.weight_grams = String(Math.round(grams * 100) / 100)
   form.value.print_time_days = t.days
