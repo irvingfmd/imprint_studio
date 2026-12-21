@@ -3,12 +3,10 @@ Tests del modelo User y OTPCode.
 Casos del plan: estructura de campos, propiedades, constraints.
 """
 
-from datetime import timedelta
 
 import pytest
-from django.utils import timezone
 
-from apps.authentication.models import OTPCode, User, UserRole
+from apps.authentication.models import User, UserRole
 
 
 @pytest.mark.django_db
@@ -54,58 +52,3 @@ class TestUserModel:
         assert user.email is None
 
 
-@pytest.mark.django_db
-class TestOTPCodeModel:
-    def test_is_expired_false_when_fresh(self, db):
-        otp = OTPCode.objects.create(
-            phone="+529611111111",
-            code="123456",
-            expires_at=timezone.now() + timedelta(minutes=10),
-        )
-        assert otp.is_expired is False
-
-    def test_is_expired_true_when_past(self, db):
-        otp = OTPCode.objects.create(
-            phone="+529611111111",
-            code="123456",
-            expires_at=timezone.now() - timedelta(minutes=1),
-        )
-        assert otp.is_expired is True
-
-    def test_is_valid_fresh_unused(self, db):
-        otp = OTPCode.objects.create(
-            phone="+529611111111",
-            code="123456",
-            expires_at=timezone.now() + timedelta(minutes=10),
-        )
-        assert otp.is_valid is True
-
-    def test_is_valid_false_when_used(self, db):
-        otp = OTPCode.objects.create(
-            phone="+529611111111",
-            code="123456",
-            expires_at=timezone.now() + timedelta(minutes=10),
-            is_used=True,
-        )
-        assert otp.is_valid is False
-
-    def test_is_valid_false_when_expired(self, db):
-        otp = OTPCode.objects.create(
-            phone="+529611111111",
-            code="123456",
-            expires_at=timezone.now() - timedelta(seconds=1),
-        )
-        assert otp.is_valid is False
-
-    def test_is_valid_false_when_max_attempts(self, db):
-        otp = OTPCode.objects.create(
-            phone="+529611111111",
-            code="123456",
-            expires_at=timezone.now() + timedelta(minutes=10),
-            attempts=5,
-        )
-        assert otp.is_valid is False
-
-    def test_str_representation(self):
-        otp = OTPCode(phone="+529611111111")
-        assert "+529611111111" in str(otp)

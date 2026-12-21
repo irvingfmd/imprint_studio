@@ -1,12 +1,13 @@
 """
-Configuración principal de Django para Imprint Studio.
+Configuración principal de Django para Tonko.
 
 Zona horaria: America/Mexico_City
 Moneda: MXN
-Autenticación: JWT + OTP por WhatsApp
+Autenticación: JWT (login con contraseña) o LOCAL_NO_LOGIN en uso local
 """
 
 import os
+import sys
 from datetime import timedelta
 from pathlib import Path
 
@@ -55,6 +56,7 @@ INSTALLED_APPS = [
     "apps.shipping",
     "apps.notifications",
     "apps.faq",
+    "apps.catalog",
     "apps.reviews",
     "apps.materials",
     "apps.loyalty",
@@ -145,7 +147,7 @@ else:
     DATABASES = {
         "default": {
             "ENGINE": "django.db.backends.postgresql",
-            "NAME": os.environ.get("DB_NAME", "imprint_studio"),
+            "NAME": os.environ.get("DB_NAME", "tonko"),
             "USER": os.environ.get("DB_USER", "postgres"),
             "PASSWORD": os.environ.get("DB_PASSWORD", ""),
             "HOST": os.environ.get("DB_HOST", "localhost"),
@@ -155,7 +157,7 @@ else:
 
 # ============================================================
 # Cache — respaldada por la base de datos, no en memoria.
-# Los throttles de DRF (OTP, registro, cotizador público) usan el cache
+# Los throttles de DRF (login, cotizador público) usan el cache
 # default de Django; con gunicorn --workers > 1 (ver 10-vps-setup-guide.md)
 # cada worker tendría su propia memoria y el límite sería fácil de saltar
 # rotando entre workers. DatabaseCache comparte el contador entre todos los
@@ -213,9 +215,20 @@ FILE_UPLOAD_MAX_MEMORY_SIZE = 20 * 1024 * 1024
 # Django REST Framework
 # ============================================================
 
+# Uso local sin inicio de sesión: toda petición entra como el primer admin.
+# Solo se permite con DEBUG=True para que nunca quede abierta en producción.
+# Las pruebas siempre usan JWT, aunque el .env local tenga la bandera activa.
+LOCAL_NO_LOGIN = os.environ.get("LOCAL_NO_LOGIN", "False") == "True" and "pytest" not in sys.modules
+if LOCAL_NO_LOGIN and not DEBUG:
+    from django.core.exceptions import ImproperlyConfigured
+
+    raise ImproperlyConfigured("LOCAL_NO_LOGIN solo puede activarse con DEBUG=True.")
+
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [
-        "rest_framework_simplejwt.authentication.JWTAuthentication",
+        "core.authentication.LocalAdminAuthentication"
+        if LOCAL_NO_LOGIN
+        else "rest_framework_simplejwt.authentication.JWTAuthentication",
     ],
     "DEFAULT_PERMISSION_CLASSES": [
         "rest_framework.permissions.IsAuthenticated",
@@ -224,9 +237,7 @@ REST_FRAMEWORK = {
     "DEFAULT_PAGINATION_CLASS": "rest_framework.pagination.PageNumberPagination",
     "PAGE_SIZE": 20,
     "DEFAULT_THROTTLE_RATES": {
-        "otp_send": "5/hour",
-        "otp_verify": "10/hour",
-        "register": "10/hour",
+        "login": "10/hour",
         "quote_estimate": "20/hour",
     },
 }
@@ -263,13 +274,6 @@ CSRF_TRUSTED_ORIGINS = os.environ.get(
 ).split(",")
 
 # ============================================================
-# OTP
-# ============================================================
-
-OTP_EXPIRY_MINUTES = int(os.environ.get("OTP_EXPIRY_MINUTES", 10))
-OTP_MAX_ATTEMPTS = int(os.environ.get("OTP_MAX_ATTEMPTS", 5))
-
-# ============================================================
 # APScheduler
 # ============================================================
 
@@ -303,7 +307,7 @@ EMAIL_PORT = int(os.environ.get("EMAIL_PORT", "587"))
 EMAIL_USE_TLS = os.environ.get("EMAIL_USE_TLS", "True").lower() == "true"
 EMAIL_HOST_USER = os.environ.get("EMAIL_HOST_USER", "")
 EMAIL_HOST_PASSWORD = os.environ.get("EMAIL_HOST_PASSWORD", "")
-DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "IMPRINT Studio <noreply@imprintstudio.com>")
+DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "Tonko <noreply@tonko.mx>")
 
 # ============================================================
 # Brevo (legacy — se mantiene si alguien lo usa directamente)
@@ -377,6 +381,17 @@ if SENTRY_DSN:
         traces_sample_rate=0.0,
         send_default_pii=False,
     )
+
+# ============================================================
+# Notificaciones push (Web Push API)
+# ============================================================
+# Sin VAPID_PUBLIC_KEY/VAPID_PRIVATE_KEY configuradas, WebPushService no
+# hace nada (mismo patrón que SENTRY_DSN arriba) — el
+# proyecto no depende de tener push activo para funcionar. Generar el par
+# de llaves con: python manage.py generate_vapid_keys
+VAPID_PUBLIC_KEY = os.environ.get("VAPID_PUBLIC_KEY", "")
+VAPID_PRIVATE_KEY = os.environ.get("VAPID_PRIVATE_KEY", "")
+VAPID_CLAIM_EMAIL = os.environ.get("VAPID_CLAIM_EMAIL", "contacto@tonko.mx")
 
 # ============================================================
 # Seguridad adicional para producción

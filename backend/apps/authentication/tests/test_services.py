@@ -3,13 +3,11 @@ Tests de RegisterService, OTPService y JWTService.
 Casos del plan: 1-7 (registro, OTP, JWT).
 """
 
-from datetime import timedelta
 
 import pytest
-from django.utils import timezone
 
-from apps.authentication.models import OTPCode, User
-from apps.authentication.services import JWTService, OTPService, RegisterService, _hash_otp
+from apps.authentication.models import User, UserRole
+from apps.authentication.services import AdminUserService, JWTService, RegisterService
 
 
 @pytest.mark.django_db
@@ -73,110 +71,99 @@ class TestRegisterService:
 
 
 @pytest.mark.django_db
+class TestAdminUserService:
+    def test_crea_usuario_cliente_por_default(self):
+        user = AdminUserService.create_user(
+            {"phone": "+529611000030", "first_name": "Nuevo", "last_name": "Cliente"}
+        )
+        assert user.role == UserRole.CUSTOMER
+        assert not user.is_staff
+
+    def test_crea_usuario_admin(self):
+        user = AdminUserService.create_user(
+            {"phone": "+529611000031", "first_name": "Nuevo", "role": UserRole.ADMIN}
+        )
+        assert user.role == UserRole.ADMIN
+        assert user.is_staff
+
+    def test_telefono_duplicado_lanza_error(self, customer):
+        with pytest.raises(ValueError):
+            AdminUserService.create_user({"phone": customer.phone, "first_name": "Dup"})
+
+    def test_telefono_de_usuario_eliminado_lo_reactiva(self, customer, admin_user):
+        AdminUserService.delete_user(customer, requesting_user=admin_user)
+
+        user = AdminUserService.create_user(
+            {"phone": customer.phone, "first_name": "Frida", "last_name": "Nueva"}
+        )
+
+        assert user.pk == customer.pk  # misma cuenta, conserva su historial
+        assert user.is_active and not user.is_deleted and user.deleted_at is None
+        assert user.last_name == "Nueva"
+
+    def test_reactivar_con_su_propio_correo_no_choca(self, customer, admin_user):
+        AdminUserService.delete_user(customer, requesting_user=admin_user)
+
+        user = AdminUserService.create_user(
+            {"phone": customer.phone, "first_name": "Otra", "email": customer.email}
+        )
+
+        assert user.pk == customer.pk
+
+    def test_correo_de_otro_usuario_eliminado_lanza_error_claro(self, customer, admin_user):
+        AdminUserService.delete_user(customer, requesting_user=admin_user)
+
+        with pytest.raises(ValueError, match="eliminado"):
+            AdminUserService.create_user(
+                {"phone": "+529611000033", "first_name": "Dup", "email": customer.email}
+            )
+
+    def test_reactiva_usuario_eliminado(self, customer, admin_user):
+        AdminUserService.delete_user(customer, requesting_user=admin_user)
+
+        user = AdminUserService.reactivate_user(str(customer.pk))
+
+        assert user.is_active and not user.is_deleted and user.deleted_at is None
+
+    def test_reactivar_usuario_ya_activo_lanza_error(self, customer):
+        with pytest.raises(ValueError, match="ya está activo"):
+            AdminUserService.reactivate_user(str(customer.pk))
+
+    def test_reactivar_usuario_inexistente_lanza_error(self, db):
+        with pytest.raises(LookupError):
+            AdminUserService.reactivate_user("00000000-0000-0000-0000-000000000000")
+
+    def test_correo_duplicado_lanza_error(self, customer):
+        with pytest.raises(ValueError):
+            AdminUserService.create_user(
+                {"phone": "+529611000032", "first_name": "Dup", "email": customer.email}
+            )
+
+    def test_elimina_usuario_logicamente(self, customer, admin_user):
+        AdminUserService.delete_user(customer, requesting_user=admin_user)
+        customer.refresh_from_db()
+        assert customer.is_deleted
+        assert not customer.is_active
+        assert customer.deleted_at is not None
+
+    def test_no_puede_eliminarse_a_si_mismo(self, admin_user):
+        with pytest.raises(ValueError):
+            AdminUserService.delete_user(admin_user, requesting_user=admin_user)
+
+
+@pytest.mark.django_db
 class TestOTPService:
     def _create_user(self, phone: str = "+529611000020") -> User:
         return User.objects.create_user(phone=phone, first_name="Test")
 
-    def test_generates_valid_otp(self):
-        # Caso 4: OTP generado — el code en DB es el hash, _raw_code es el dígito en claro
-        self._create_user()
-        otp = OTPService().generate_and_send("+529611000020")
-        raw = otp._raw_code
-        assert len(raw) == 6
-        assert raw.isdigit()
-        # El campo en DB almacena el hash HMAC-SHA256 (64 hex chars)
-        assert len(otp.code) == 64
-        assert otp.is_expired is False
-        assert otp.is_used is False
 
-    def test_generates_new_otp_invalidates_previous(self):
-        # Generar dos OTPs seguidos: el primero debe quedar como usado
-        self._create_user("+529611000021")
-        otp1 = OTPService().generate_and_send("+529611000021")
-        otp2 = OTPService().generate_and_send("+529611000021")
 
-        otp1.refresh_from_db()
-        assert otp1.is_used is True
-        assert otp2.is_used is False
 
-    def test_en_produccion_envia_el_otp_por_whatsapp(self, settings):
-        # DEBUG=False debe llamar a WhatsAppService.send_message con el
-        # código en claro — antes de este fix, producción solo dejaba un
-        # log y no notificaba a nadie.
-        from unittest.mock import patch
 
-        settings.DEBUG = False
-        self._create_user("+529611000022")
 
-        with patch("apps.notifications.services.WhatsAppService.send_message") as send_mock:
-            otp = OTPService().generate_and_send("+529611000022")
 
-        send_mock.assert_called_once()
-        called_phone, called_message = send_mock.call_args[0]
-        assert called_phone == "+529611000022"
-        assert otp._raw_code in called_message
 
-    def test_correct_otp_returns_user(self):
-        # Caso 5: OTP correcto → JWT generado
-        user = self._create_user("+529611000022")
-        OTPCode.objects.create(
-            phone="+529611000022",
-            code=_hash_otp("999888"),
-            expires_at=timezone.now() + timedelta(minutes=10),
-        )
-        result = OTPService().verify("+529611000022", "999888")
-        assert result.id == user.id
 
-    def test_incorrect_otp_increments_attempts(self):
-        # Caso 6: OTP incorrecto
-        self._create_user("+529611000023")
-        otp = OTPCode.objects.create(
-            phone="+529611000023",
-            code=_hash_otp("111111"),
-            expires_at=timezone.now() + timedelta(minutes=10),
-        )
-        with pytest.raises(ValueError, match="Código incorrecto"):
-            OTPService().verify("+529611000023", "000000")
-        otp.refresh_from_db()
-        assert otp.attempts == 1
-
-    def test_expired_otp_raises_error(self):
-        self._create_user("+529611000024")
-        OTPCode.objects.create(
-            phone="+529611000024",
-            code=_hash_otp("222222"),
-            expires_at=timezone.now() - timedelta(minutes=1),
-        )
-        with pytest.raises(ValueError, match="expirado"):
-            OTPService().verify("+529611000024", "222222")
-
-    def test_no_active_otp_raises_error(self):
-        self._create_user("+529611000025")
-        with pytest.raises(ValueError, match="No existe"):
-            OTPService().verify("+529611000025", "333333")
-
-    def test_max_attempts_blocks_verification(self):
-        self._create_user("+529611000026")
-        OTPCode.objects.create(
-            phone="+529611000026",
-            code=_hash_otp("444444"),
-            expires_at=timezone.now() + timedelta(minutes=10),
-            attempts=5,
-        )
-        with pytest.raises(ValueError, match="Demasiados intentos"):
-            OTPService().verify("+529611000026", "444444")
-
-    def test_otp_marked_as_used_after_verification(self):
-        self._create_user("+529611000027")
-        otp = OTPCode.objects.create(
-            phone="+529611000027",
-            code=_hash_otp("555555"),
-            expires_at=timezone.now() + timedelta(minutes=10),
-        )
-        OTPService().verify("+529611000027", "555555")
-        otp.refresh_from_db()
-        assert otp.is_used is True
-        assert otp.used_at is not None
 
 
 @pytest.mark.django_db

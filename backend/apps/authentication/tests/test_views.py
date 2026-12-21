@@ -1,19 +1,15 @@
 """
 Tests de los endpoints de authentication.
-Casos del plan: 1-7 (registro, OTP, JWT, me).
+Sin endpoint público de registro — los clientes los da de alta el admin
+(ver apps/orders/tests/test_views.py::TestAdminOrderCreateView).
 """
 
-from datetime import timedelta
 
 import pytest
-from django.utils import timezone
 
-from apps.authentication.models import OTPCode, User
-from apps.authentication.services import _hash_otp
+from apps.authentication.models import User
 
-REGISTER_URL = "/api/v1/auth/register/"
-OTP_SEND_URL = "/api/v1/auth/otp/send/"
-OTP_VERIFY_URL = "/api/v1/auth/otp/verify/"
+LOGIN_URL = "/api/v1/auth/login/"
 TOKEN_REFRESH_URL = "/api/v1/auth/token/refresh/"
 ME_URL = "/api/v1/auth/me/"
 
@@ -29,157 +25,46 @@ def admin_user_role_url(user_id):
 
 
 @pytest.mark.django_db
-class TestRegisterView:
-    def test_valid_registration_returns_201(self, api_client):
-        # Caso 1: registro correcto
-        resp = api_client.post(
-            REGISTER_URL,
-            {
-                "phone": "+529611200001",
-                "first_name": "Ana",
-                "last_name": "López",
-                "email": "ana@test.com",
-            },
-        )
-        assert resp.status_code == 201
-        assert User.objects.filter(phone="+529611200001").exists()
-
-    def test_duplicate_phone_returns_201_without_creating_account(self, api_client, customer):
-        # Caso 2: teléfono duplicado — responde igual que un registro exitoso
-        # para evitar user enumeration, sin crear una cuenta nueva.
-        count_before = User.objects.count()
-        resp = api_client.post(
-            REGISTER_URL,
-            {
-                "phone": customer.phone,
-                "first_name": "Otro",
-            },
-        )
-        assert resp.status_code == 201
-        assert User.objects.count() == count_before
-
-    def test_duplicate_email_returns_201_without_email(self, api_client, customer):
-        # Caso 3: email duplicado — la cuenta se crea sin el email en vez
-        # de revelar que ese correo ya existe.
-        resp = api_client.post(
-            REGISTER_URL,
-            {
-                "phone": "+529611200002",
-                "first_name": "Otro",
-                "email": customer.email,
-            },
-        )
-        assert resp.status_code == 201
-        assert User.objects.get(phone="+529611200002").email is None
-
-    def test_phone_without_e164_format_returns_400(self, api_client):
-        resp = api_client.post(
-            REGISTER_URL,
-            {
-                "phone": "9611234567",
-                "first_name": "Test",
-            },
-        )
-        assert resp.status_code == 400
-
-    def test_first_name_required(self, api_client):
-        resp = api_client.post(REGISTER_URL, {"phone": "+529611200003"})
-        assert resp.status_code == 400
-
-
-@pytest.mark.django_db
-class TestSendOTPView:
-    def test_otp_send_existing_user(self, api_client, customer):
-        # Caso 4: OTP generado
-        resp = api_client.post(OTP_SEND_URL, {"phone": customer.phone})
-        assert resp.status_code == 200
-        assert OTPCode.objects.filter(phone=customer.phone, is_used=False).exists()
-
-    def test_otp_send_unregistered_phone_returns_200(self, api_client):
-        # Siempre 200 para evitar user enumeration — no se crea OTP internamente.
-        resp = api_client.post(OTP_SEND_URL, {"phone": "+529611999999"})
-        assert resp.status_code == 200
-        assert not OTPCode.objects.filter(phone="+529611999999").exists()
-
-    def test_otp_send_invalidates_previous_codes(self, api_client, customer):
-        OTPCode.objects.create(
-            phone=customer.phone,
-            code=_hash_otp("111111"),
-            expires_at=timezone.now() + timedelta(minutes=10),
-        )
-        api_client.post(OTP_SEND_URL, {"phone": customer.phone})
-        assert not OTPCode.objects.filter(phone=customer.phone, code="111111", is_used=False).exists()
-
-
-@pytest.mark.django_db
-class TestVerifyOTPView:
-    def _create_otp(self, phone: str, code: str = "123456") -> OTPCode:
-        return OTPCode.objects.create(
-            phone=phone,
-            code=_hash_otp(code),
-            expires_at=timezone.now() + timedelta(minutes=10),
-        )
-
-    def test_correct_otp_returns_tokens(self, api_client, customer):
-        # Caso 5: OTP correcto → JWT generado
-        self._create_otp(customer.phone)
-        resp = api_client.post(
-            OTP_VERIFY_URL,
-            {
-                "phone": customer.phone,
-                "otp_code": "123456",
-            },
-        )
+class TestLoginView:
+    def test_admin_con_contrasena_correcta_recibe_tokens(self, api_client, admin_user):
+        admin_user.set_password("clave-segura-123")
+        admin_user.save(update_fields=["password"])
+        resp = api_client.post(LOGIN_URL, {"phone": admin_user.phone, "password": "clave-segura-123"}, format="json")
         assert resp.status_code == 200
         assert "access" in resp.data["data"]
         assert "refresh" in resp.data["data"]
 
-    def test_incorrect_otp_returns_401(self, api_client, customer):
-        # Caso 6: OTP incorrecto → 401
-        self._create_otp(customer.phone)
-        resp = api_client.post(
-            OTP_VERIFY_URL,
-            {
-                "phone": customer.phone,
-                "otp_code": "000000",
-            },
-        )
+    def test_contrasena_incorrecta_devuelve_401(self, api_client, admin_user):
+        admin_user.set_password("clave-segura-123")
+        admin_user.save(update_fields=["password"])
+        resp = api_client.post(LOGIN_URL, {"phone": admin_user.phone, "password": "incorrecta"}, format="json")
         assert resp.status_code == 401
 
-    def test_expired_otp_returns_401(self, api_client, customer):
-        OTPCode.objects.create(
-            phone=customer.phone,
-            code=_hash_otp("999999"),
-            expires_at=timezone.now() - timedelta(minutes=1),
-        )
-        resp = api_client.post(
-            OTP_VERIFY_URL,
-            {
-                "phone": customer.phone,
-                "otp_code": "999999",
-            },
-        )
+    def test_telefono_inexistente_devuelve_401(self, api_client):
+        resp = api_client.post(LOGIN_URL, {"phone": "+529611999999", "password": "lo-que-sea"}, format="json")
         assert resp.status_code == 401
 
-    def test_non_numeric_otp_code_returns_400(self, api_client, customer):
-        resp = api_client.post(
-            OTP_VERIFY_URL,
-            {
-                "phone": customer.phone,
-                "otp_code": "abcdef",
-            },
-        )
+    def test_cliente_sin_password_utilizable_no_puede_entrar(self, api_client, customer):
+        # Los clientes se crean con set_unusable_password() — adivinar
+        # cualquier cadena nunca debe autenticar.
+        resp = api_client.post(LOGIN_URL, {"phone": customer.phone, "password": ""}, format="json")
+        assert resp.status_code in (400, 401)
+
+    def test_cliente_con_password_no_puede_entrar_por_no_ser_admin(self, api_client, customer):
+        # Si por algún motivo un cliente sí tuviera contraseña utilizable,
+        # LoginView igual lo rechaza — es solo para admin.
+        customer.set_password("clave-cliente")
+        customer.save(update_fields=["password"])
+        resp = api_client.post(LOGIN_URL, {"phone": customer.phone, "password": "clave-cliente"}, format="json")
+        assert resp.status_code == 401
+
+    def test_falta_password_devuelve_400(self, api_client, admin_user):
+        resp = api_client.post(LOGIN_URL, {"phone": admin_user.phone}, format="json")
         assert resp.status_code == 400
 
-    def test_incorrect_otp_length_returns_400(self, api_client, customer):
-        resp = api_client.post(
-            OTP_VERIFY_URL,
-            {
-                "phone": customer.phone,
-                "otp_code": "12345",
-            },
-        )
-        assert resp.status_code == 400
+
+
+
 
 
 @pytest.mark.django_db
@@ -219,7 +104,51 @@ class TestMeView:
 
 
 @pytest.mark.django_db
+class TestAdminReactivateUserView:
+    def test_admin_reactiva_usuario_eliminado(self, admin_client, customer):
+        customer.is_active = False
+        customer.is_deleted = True
+        customer.save(update_fields=["is_active", "is_deleted"])
+
+        response = admin_client.put(f"/api/v1/admin/users/{customer.id}/reactivate/")
+
+        assert response.status_code == 200
+        assert response.data["data"]["is_active"] is True
+        assert response.data["data"]["is_deleted"] is False
+
+    def test_usuario_ya_activo_devuelve_400(self, admin_client, customer):
+        assert admin_client.put(f"/api/v1/admin/users/{customer.id}/reactivate/").status_code == 400
+
+    def test_usuario_inexistente_devuelve_404(self, admin_client):
+        url = "/api/v1/admin/users/00000000-0000-0000-0000-000000000000/reactivate/"
+        assert admin_client.put(url).status_code == 404
+
+    def test_cliente_no_puede_reactivar(self, auth_client, customer):
+        assert auth_client.put(f"/api/v1/admin/users/{customer.id}/reactivate/").status_code == 403
+
+
 class TestAdminListUsersView:
+    def test_filtra_por_estado_inactivo_y_muestra_eliminados(self, admin_client, customer, admin_user):
+        customer.is_active = False
+        customer.is_deleted = True
+        customer.save(update_fields=["is_active", "is_deleted"])
+
+        response = admin_client.get(ADMIN_USERS_URL, {"status": "inactive"})
+
+        assert response.status_code == 200
+        results = response.data["data"]["results"]
+        assert [u["id"] for u in results] == [str(customer.id)]
+        assert results[0]["is_deleted"] is True
+
+    def test_filtra_por_estado_activo(self, admin_client, customer, admin_user):
+        response = admin_client.get(ADMIN_USERS_URL, {"status": "active"})
+
+        assert response.status_code == 200
+        assert all(u["is_active"] for u in response.data["data"]["results"])
+
+    def test_status_invalido_devuelve_400(self, admin_client):
+        assert admin_client.get(ADMIN_USERS_URL, {"status": "borrados"}).status_code == 400
+
     def test_admin_lista_todos_los_usuarios(self, admin_client, customer, admin_user):
         resp = admin_client.get(ADMIN_USERS_URL)
         assert resp.status_code == 200
@@ -261,6 +190,50 @@ class TestAdminListUsersView:
         resp = api_client.get(ADMIN_USERS_URL)
         assert resp.status_code == 401
 
+    def test_admin_crea_usuario(self, admin_client):
+        resp = admin_client.post(
+            ADMIN_USERS_URL,
+            {"phone": "+529611000099", "first_name": "Creado", "last_name": "PorAdmin"},
+            format="json",
+        )
+        assert resp.status_code == 201
+        assert resp.data["data"]["phone"] == "+529611000099"
+        assert resp.data["data"]["role"] == "CUSTOMER"
+
+    def test_crear_usuario_telefono_duplicado_devuelve_400(self, admin_client, customer):
+        resp = admin_client.post(
+            ADMIN_USERS_URL,
+            {"phone": customer.phone, "first_name": "Dup"},
+            format="json",
+        )
+        assert resp.status_code == 400
+
+    def test_crear_usuario_con_10_digitos_agrega_el_52(self, admin_client):
+        resp = admin_client.post(
+            ADMIN_USERS_URL,
+            {"phone": "961 100 0099", "first_name": "Nuevo"},
+            format="json",
+        )
+        assert resp.status_code == 201
+        assert resp.data["data"]["phone"] == "+529611000099"
+
+    def test_crear_usuario_con_telefono_invalido_devuelve_400(self, admin_client):
+        resp = admin_client.post(
+            ADMIN_USERS_URL,
+            {"phone": "96110", "first_name": "Malo"},
+            format="json",
+        )
+        assert resp.status_code == 400
+        assert "10 dígitos" in str(resp.data)
+
+    def test_cliente_no_puede_crear_usuario(self, auth_client):
+        resp = auth_client.post(
+            ADMIN_USERS_URL,
+            {"phone": "+529611000098", "first_name": "Intruso"},
+            format="json",
+        )
+        assert resp.status_code == 403
+
 
 @pytest.mark.django_db
 class TestAdminRetrieveUserView:
@@ -282,6 +255,82 @@ class TestAdminRetrieveUserView:
     def test_sin_token_recibe_401(self, api_client, customer):
         resp = api_client.get(admin_user_detail_url(customer.id))
         assert resp.status_code == 401
+
+    def test_admin_elimina_usuario(self, admin_client, customer):
+        resp = admin_client.delete(admin_user_detail_url(customer.id))
+        assert resp.status_code == 200
+        customer.refresh_from_db()
+        assert customer.is_deleted
+        assert not customer.is_active
+
+    def test_admin_no_puede_eliminarse_a_si_mismo(self, admin_client, admin_user):
+        resp = admin_client.delete(admin_user_detail_url(admin_user.id))
+        assert resp.status_code == 400
+
+    def test_usuario_eliminado_ya_no_aparece_en_detalle(self, admin_client, customer):
+        admin_client.delete(admin_user_detail_url(customer.id))
+        resp = admin_client.get(admin_user_detail_url(customer.id))
+        assert resp.status_code == 404
+
+    def test_eliminar_inexistente_devuelve_404(self, admin_client):
+        import uuid
+
+        resp = admin_client.delete(admin_user_detail_url(uuid.uuid4()))
+        assert resp.status_code == 404
+
+    def test_cliente_no_puede_eliminar_usuario(self, auth_client, customer):
+        resp = auth_client.delete(admin_user_detail_url(customer.id))
+        assert resp.status_code == 403
+
+
+BULK_DELETE_USERS_URL = "/api/v1/admin/users/bulk-delete/"
+
+
+@pytest.mark.django_db
+class TestAdminBulkDeleteUsersView:
+    def test_elimina_varios_usuarios_a_la_vez(self, admin_client):
+        u1 = User.objects.create_user(phone="+529611000040", first_name="Uno")
+        u2 = User.objects.create_user(phone="+529611000041", first_name="Dos")
+        resp = admin_client.post(
+            BULK_DELETE_USERS_URL, {"user_ids": [str(u1.id), str(u2.id)]}, format="json"
+        )
+        assert resp.status_code == 200
+        data = resp.data["data"]
+        assert set(data["deleted"]) == {str(u1.id), str(u2.id)}
+        assert data["failed"] == []
+        u1.refresh_from_db()
+        u2.refresh_from_db()
+        assert u1.is_deleted and u2.is_deleted
+
+    def test_admin_en_la_lista_falla_los_demas_se_eliminan(self, admin_client, admin_user):
+        u1 = User.objects.create_user(phone="+529611000042", first_name="Uno")
+        resp = admin_client.post(
+            BULK_DELETE_USERS_URL,
+            {"user_ids": [str(u1.id), str(admin_user.id)]},
+            format="json",
+        )
+        assert resp.status_code == 200
+        data = resp.data["data"]
+        assert data["deleted"] == [str(u1.id)]
+        assert len(data["failed"]) == 1
+        assert data["failed"][0]["id"] == str(admin_user.id)
+        admin_user.refresh_from_db()
+        assert not admin_user.is_deleted
+
+    def test_id_inexistente_se_reporta_como_fallido(self, admin_client):
+        import uuid
+        resp = admin_client.post(BULK_DELETE_USERS_URL, {"user_ids": [str(uuid.uuid4())]}, format="json")
+        assert resp.status_code == 200
+        assert resp.data["data"]["deleted"] == []
+        assert len(resp.data["data"]["failed"]) == 1
+
+    def test_lista_vacia_devuelve_400(self, admin_client):
+        resp = admin_client.post(BULK_DELETE_USERS_URL, {"user_ids": []}, format="json")
+        assert resp.status_code == 400
+
+    def test_cliente_no_puede_usar_el_endpoint(self, auth_client, customer):
+        resp = auth_client.post(BULK_DELETE_USERS_URL, {"user_ids": [str(customer.id)]}, format="json")
+        assert resp.status_code == 403
 
 
 @pytest.mark.django_db
@@ -367,3 +416,53 @@ class TestAdminUpdateUserRoleView:
             format="json",
         )
         assert resp.status_code == 401
+
+
+def admin_user_payments_url(user_id):
+    return f"/api/v1/admin/users/{user_id}/payments/"
+
+
+@pytest.mark.django_db
+class TestAdminCustomerPaymentHistoryView:
+    def test_total_paid_excluye_pagos_de_pedidos_eliminados(self, admin_client, customer):
+        from decimal import Decimal
+
+        from apps.orders.models import Order, OrderStatus, RequestType
+        from apps.payments.models import Payment, PaymentMethod, PaymentStatus, PaymentType
+
+        def _make_order():
+            return Order.objects.create(
+                customer=customer,
+                request_type=RequestType.REFERENCE,
+                title="Pedido",
+                description="Test",
+                quantity=1,
+                priority="NORMAL",
+                status=OrderStatus.RECEIVED,
+            )
+
+        order_real = _make_order()
+        Payment.objects.create(
+            order=order_real,
+            amount=Decimal("100.00"),
+            payment_type=PaymentType.DEPOSIT,
+            payment_method=PaymentMethod.BANK_TRANSFER,
+            payment_status=PaymentStatus.CONFIRMED,
+        )
+
+        order_de_prueba = _make_order()
+        Payment.objects.create(
+            order=order_de_prueba,
+            amount=Decimal("5000.00"),
+            payment_type=PaymentType.FULL_PAYMENT,
+            payment_method=PaymentMethod.BANK_TRANSFER,
+            payment_status=PaymentStatus.CONFIRMED,
+        )
+        order_de_prueba.is_deleted = True
+        order_de_prueba.save(update_fields=["is_deleted"])
+
+        resp = admin_client.get(admin_user_payments_url(customer.id))
+
+        assert resp.status_code == 200
+        assert Decimal(resp.data["data"]["total_paid"]) == Decimal("100.00")
+        assert resp.data["data"]["total_orders"] == 1

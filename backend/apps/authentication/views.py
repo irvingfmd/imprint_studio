@@ -1,13 +1,13 @@
 """
 Views de la app authentication.
 
-Endpoints de registro, OTP y JWT.
+Endpoints de login con contraseña, JWT y administración de usuarios.
 Documentados en 04-api-specification.md
 """
 
 import logging
 
-from django.conf import settings
+from django.contrib.auth import authenticate
 from rest_framework import status
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.request import Request
@@ -17,33 +17,35 @@ from rest_framework.views import APIView
 from apps.authentication.models import UserRole
 from apps.authentication.selectors import get_all_users, get_user_by_id
 from apps.authentication.serializers import (
+    AdminCreateUserSerializer,
     AdminUserSerializer,
-    RegisterSerializer,
-    SendOTPSerializer,
+    BulkDeleteUsersSerializer,
+    LoginSerializer,
     UpdateUserRoleSerializer,
     UserSerializer,
-    VerifyOTPSerializer,
 )
-from apps.authentication.services import JWTService, OTPService, RegisterService
+from apps.authentication.services import AdminUserService, JWTService
 from core.permissions import IsAdmin
 from core.responses import created_response, error_response, success_response
-from core.throttles import OTPSendThrottle, OTPVerifyThrottle, RegisterThrottle
+from core.throttles import LoginThrottle
 
 logger = logging.getLogger(__name__)
 
 
-class RegisterView(APIView):
+class LoginView(APIView):
     """
-    Registro de nuevos usuarios.
-    POST /api/v1/auth/register/
+    Login por teléfono + contraseña. Solo admin — ningún cliente tiene
+    contraseña utilizable (RegisterService/AdminUserService los crean con
+    set_unusable_password() salvo que se les asigne una a propósito), así
+    que esto es en la práctica el único punto de entrada del sistema.
+    POST /api/v1/auth/login/
     """
 
     permission_classes = [AllowAny]
-    throttle_classes = [RegisterThrottle]
+    throttle_classes = [LoginThrottle]
 
     def post(self, request: Request) -> Response:
-        serializer = RegisterSerializer(data=request.data)
-
+        serializer = LoginSerializer(data=request.data)
         if not serializer.is_valid():
             return error_response(
                 message="Validation error",
@@ -51,80 +53,25 @@ class RegisterView(APIView):
                 status_code=status.HTTP_400_BAD_REQUEST,
             )
 
-        RegisterService().register(serializer.validated_data)
-
-        return created_response(
-            message="User registered successfully",
-        )
-
-
-class SendOTPView(APIView):
-    """
-    Solicitar envío de código OTP.
-    POST /api/v1/auth/otp/send/
-    """
-
-    permission_classes = [AllowAny]
-    throttle_classes = [OTPSendThrottle]
-
-    def post(self, request: Request) -> Response:
-        serializer = SendOTPSerializer(data=request.data)
-
-        if not serializer.is_valid():
-            return error_response(
-                message="Validation error",
-                errors=serializer.errors,
-                status_code=status.HTTP_400_BAD_REQUEST,
-            )
-
-        otp = OTPService().generate_and_send(
+        user = authenticate(
+            request,
             phone=serializer.validated_data["phone"],
+            password=serializer.validated_data["password"],
         )
-
-        # En desarrollo incluir el código en claro para facilitar pruebas.
-        data = {}
-        if settings.DEBUG and otp is not None:
-            data["dev_code"] = getattr(otp, "_raw_code", None)
-
-        return success_response(
-            data=data if data else None,
-            message="OTP sent successfully",
-        )
-
-
-class VerifyOTPView(APIView):
-    """
-    Verificar código OTP y obtener tokens JWT.
-    POST /api/v1/auth/otp/verify/
-    """
-
-    permission_classes = [AllowAny]
-    throttle_classes = [OTPVerifyThrottle]
-
-    def post(self, request: Request) -> Response:
-        serializer = VerifyOTPSerializer(data=request.data)
-
-        if not serializer.is_valid():
+        # Mismo mensaje exista o no la cuenta, sea la contraseña incorrecta o
+        # el usuario no sea admin — no da pistas de qué parte falló.
+        if user is None or not user.is_admin:
             return error_response(
-                message="Validation error",
-                errors=serializer.errors,
-                status_code=status.HTTP_400_BAD_REQUEST,
-            )
-
-        try:
-            user = OTPService().verify(
-                phone=serializer.validated_data["phone"],
-                code=serializer.validated_data["otp_code"],
-            )
-        except ValueError as e:
-            return error_response(
-                message=str(e),
+                "Teléfono o contraseña incorrectos.",
                 status_code=status.HTTP_401_UNAUTHORIZED,
             )
 
         tokens = JWTService().generate_tokens(user)
+        return success_response(data=tokens, message="Login successful")
 
-        return success_response(data=tokens, message="OTP verified successfully")
+
+
+
 
 
 class LogoutView(APIView):
@@ -181,7 +128,11 @@ class AdminListUsersView(APIView):
         except (ValueError, TypeError):
             return error_response("page_size debe ser un entero positivo.", status_code=status.HTTP_400_BAD_REQUEST)
 
-        users = get_all_users(search=request.query_params.get("search"))
+        user_status = request.query_params.get("status")
+        if user_status not in (None, "", "active", "inactive"):
+            return error_response("status debe ser 'active' o 'inactive'.", status_code=status.HTTP_400_BAD_REQUEST)
+
+        users = get_all_users(search=request.query_params.get("search"), status=user_status or None)
         page_num = request.query_params.get("page", 1)
         paginator = Paginator(users, page_size)
         page = paginator.get_page(page_num)
@@ -195,11 +146,53 @@ class AdminListUsersView(APIView):
             message="Users retrieved",
         )
 
+    def post(self, request: Request) -> Response:
+        serializer = AdminCreateUserSerializer(data=request.data)
+        if not serializer.is_valid():
+            return error_response(
+                message="Validation error",
+                errors=serializer.errors,
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            user = AdminUserService.create_user(serializer.validated_data)
+        except ValueError as e:
+            return error_response(str(e), status_code=status.HTTP_400_BAD_REQUEST)
+
+        return created_response(data=AdminUserSerializer(user).data, message="User created")
+
+
+class AdminBulkDeleteUsersView(APIView):
+    """
+    Elimina lógicamente varios usuarios a la vez (selección múltiple en el
+    panel admin).
+    POST /api/v1/admin/users/bulk-delete/
+    """
+
+    permission_classes = [IsAuthenticated, IsAdmin]
+
+    def post(self, request: Request) -> Response:
+        serializer = BulkDeleteUsersSerializer(data=request.data)
+        if not serializer.is_valid():
+            return error_response(
+                message="Validation error",
+                errors=serializer.errors,
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+
+        result = AdminUserService.delete_users(
+            [str(user_id) for user_id in serializer.validated_data["user_ids"]],
+            requesting_user=request.user,
+        )
+        return success_response(data=result, message="Bulk delete processed")
+
 
 class AdminRetrieveUserView(APIView):
     """
-    Detalle de un usuario.
-    GET /api/v1/admin/users/{user_id}/
+    Detalle y eliminación de un usuario.
+    GET    /api/v1/admin/users/{user_id}/
+    DELETE /api/v1/admin/users/{user_id}/
     """
 
     permission_classes = [IsAuthenticated, IsAdmin]
@@ -210,6 +203,18 @@ class AdminRetrieveUserView(APIView):
             return error_response("User not found", status_code=status.HTTP_404_NOT_FOUND)
         serializer = AdminUserSerializer(user)
         return success_response(data=serializer.data, message="User retrieved")
+
+    def delete(self, request: Request, user_id) -> Response:
+        user = get_user_by_id(str(user_id))
+        if not user:
+            return error_response("User not found", status_code=status.HTTP_404_NOT_FOUND)
+
+        try:
+            AdminUserService.delete_user(user, request.user)
+        except ValueError as e:
+            return error_response(str(e), status_code=status.HTTP_400_BAD_REQUEST)
+
+        return success_response(data={}, message="User deleted")
 
 
 class AdminCustomerPaymentHistoryView(APIView):
@@ -236,6 +241,7 @@ class AdminCustomerPaymentHistoryView(APIView):
                 order__customer=user,
                 payment_status=PaymentStatus.CONFIRMED,
                 is_deleted=False,
+                order__is_deleted=False,
             )
             .exclude(payment_type="REFUND")
             .select_related("order")
@@ -261,6 +267,25 @@ class AdminCustomerPaymentHistoryView(APIView):
             },
             message="Customer payment history retrieved",
         )
+
+
+class AdminReactivateUserView(APIView):
+    """
+    Reactiva un usuario eliminado o desactivado.
+    PUT /api/v1/admin/users/{user_id}/reactivate/
+    """
+
+    permission_classes = [IsAuthenticated, IsAdmin]
+
+    def put(self, request: Request, user_id) -> Response:
+        try:
+            user = AdminUserService.reactivate_user(str(user_id))
+        except LookupError as e:
+            return error_response(str(e), status_code=status.HTTP_404_NOT_FOUND)
+        except ValueError as e:
+            return error_response(str(e), status_code=status.HTTP_400_BAD_REQUEST)
+
+        return success_response(data=AdminUserSerializer(user).data, message="User reactivated")
 
 
 class AdminUpdateUserRoleView(APIView):

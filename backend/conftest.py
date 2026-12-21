@@ -2,14 +2,11 @@
 Fixtures compartidos entre todas las apps.
 """
 
-from datetime import timedelta
 
 import pytest
-from django.utils import timezone
 from rest_framework.test import APIClient
 
-from apps.authentication.models import OTPCode, User, UserRole
-from apps.authentication.services import _hash_otp
+from apps.authentication.models import User, UserRole
 
 
 @pytest.fixture
@@ -66,10 +63,3 @@ def shipping_address(customer):
     )
 
 
-def make_otp(phone: str, code: str = "123456", minutes: int = 10) -> OTPCode:
-    """Crea un OTPCode válido para pruebas. Almacena el hash como en producción."""
-    return OTPCode.objects.create(
-        phone=phone,
-        code=_hash_otp(code),
-        expires_at=timezone.now() + timedelta(minutes=minutes),
-    )

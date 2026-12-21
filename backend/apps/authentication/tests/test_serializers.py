@@ -6,89 +6,13 @@ import pytest
 
 from apps.authentication.serializers import (
     AdminUserSerializer,
-    RegisterSerializer,
-    SendOTPSerializer,
     UpdateUserRoleSerializer,
     UserSerializer,
-    VerifyOTPSerializer,
 )
 
 
-@pytest.mark.django_db
-class TestRegisterSerializer:
-    def test_valid_data(self):
-        s = RegisterSerializer(
-            data={
-                "phone": "+529611300001",
-                "first_name": "Test",
-                "email": "valid@test.com",
-            }
-        )
-        assert s.is_valid(), s.errors
-
-    def test_phone_without_plus_is_invalid(self):
-        s = RegisterSerializer(data={"phone": "9611234567", "first_name": "Test"})
-        assert not s.is_valid()
-        assert "phone" in s.errors
-
-    def test_phone_too_short_is_invalid(self):
-        s = RegisterSerializer(data={"phone": "+521", "first_name": "Test"})
-        assert not s.is_valid()
-        assert "phone" in s.errors
-
-    def test_duplicate_email_is_valid_at_serializer_level(self, customer):
-        # La duplicidad de email/teléfono no se valida aquí — la resuelve
-        # RegisterService de forma silenciosa para evitar user enumeration.
-        s = RegisterSerializer(
-            data={
-                "phone": "+529611300002",
-                "first_name": "Otro",
-                "email": customer.email,
-            }
-        )
-        assert s.is_valid(), s.errors
-
-    def test_duplicate_phone_is_valid_at_serializer_level(self, customer):
-        s = RegisterSerializer(
-            data={
-                "phone": customer.phone,
-                "first_name": "Otro",
-            }
-        )
-        assert s.is_valid(), s.errors
 
 
-class TestSendOTPSerializer:
-    def test_phone_with_valid_format(self):
-        # El serializer solo valida formato — la existencia la verifica el servicio
-        # para evitar user enumeration (siempre responde 200).
-        s = SendOTPSerializer(data={"phone": "+529611999000"})
-        assert s.is_valid(), s.errors
-
-    def test_phone_without_plus_is_invalid(self):
-        s = SendOTPSerializer(data={"phone": "9611234567"})
-        assert not s.is_valid()
-        assert "phone" in s.errors
-
-    def test_empty_phone_is_invalid(self):
-        s = SendOTPSerializer(data={"phone": ""})
-        assert not s.is_valid()
-        assert "phone" in s.errors
-
-
-class TestVerifyOTPSerializer:
-    def test_valid_data(self):
-        s = VerifyOTPSerializer(data={"phone": "+529611111111", "otp_code": "123456"})
-        assert s.is_valid(), s.errors
-
-    def test_non_numeric_otp_is_invalid(self):
-        s = VerifyOTPSerializer(data={"phone": "+529611111111", "otp_code": "abc123"})
-        assert not s.is_valid()
-        assert "otp_code" in s.errors
-
-    def test_short_otp_is_invalid(self):
-        s = VerifyOTPSerializer(data={"phone": "+529611111111", "otp_code": "12345"})
-        assert not s.is_valid()
 
 
 @pytest.mark.django_db

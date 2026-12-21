@@ -2,87 +2,32 @@
 Serializers de la app authentication.
 
 Validan y serializan los datos de entrada y salida
-para los endpoints de registro, OTP y JWT.
+para el login con contraseña, JWT y la administración de usuarios. Sin auto-registro público — los clientes
+los da de alta el admin desde el panel (ver AdminOrderCreateView).
 """
 
 from rest_framework import serializers
 
 from apps.authentication.models import User, UserRole
+from core.phone import normalize_mx_phone
 
 
-class RegisterSerializer(serializers.ModelSerializer):
+class LoginSerializer(serializers.Serializer):
     """
-    Serializer para registro de nuevos usuarios.
-    Endpoint: POST /api/v1/auth/register/
-
-    No valida si el teléfono o email ya existen — eso lo maneja
-    RegisterService de forma silenciosa para evitar user enumeration
-    (la vista siempre responde 201, exista o no la cuenta).
-    """
-
-    class Meta:
-        model = User
-        fields = ["phone", "email", "first_name", "last_name"]
-        # phone/email son unique=True en el modelo — DRF agregaría un
-        # UniqueValidator implícito que reabriría el user enumeration.
-        extra_kwargs = {
-            "phone": {"validators": []},
-            "email": {"validators": []},
-        }
-
-    def validate_email(self, value: str) -> str | None:
-        """
-        Convierte string vacío a None para respetar el unique constraint.
-        """
-        return value or None
-
-    def validate_phone(self, value: str) -> str:
-        """
-        Valida solo el formato E.164 (la existencia la resuelve el servicio).
-        """
-        if not value.startswith("+"):
-            raise serializers.ValidationError("El teléfono debe estar en formato E.164. Ejemplo: +5219611234567")
-        if not value[1:].isdigit():
-            raise serializers.ValidationError("El teléfono solo debe contener dígitos después del símbolo +.")
-        if len(value) < 10 or len(value) > 16:
-            raise serializers.ValidationError("El teléfono debe tener entre 10 y 16 caracteres.")
-        return value
-
-
-class SendOTPSerializer(serializers.Serializer):
-    """
-    Serializer para solicitar envío de OTP.
-    Endpoint: POST /api/v1/auth/otp/send/
+    Login por teléfono + contraseña — solo para el admin. Decisión
+    explícita del usuario (2026-10-16): ningún cliente inicia sesión en el
+    sitio (se le notifica por WhatsApp, el admin actúa en su nombre), así
+    que el OTP ya no hace falta ni siquiera para el admin — una contraseña
+    es más simple y no depende de la API de WhatsApp Business.
+    Endpoint: POST /api/v1/auth/login/
     """
 
     phone = serializers.CharField(max_length=20)
-
-    def validate_phone(self, value: str) -> str:
-        """
-        Valida solo el formato E.164. La existencia del usuario la verifica
-        el servicio de forma silenciosa para evitar user enumeration.
-        """
-        if not value.startswith("+"):
-            raise serializers.ValidationError("El teléfono debe estar en formato E.164. Ejemplo: +5219611234567")
-        return value
+    password = serializers.CharField(write_only=True, trim_whitespace=False)
 
 
-class VerifyOTPSerializer(serializers.Serializer):
-    """
-    Serializer para verificar código OTP.
-    Endpoint: POST /api/v1/auth/otp/verify/
-    """
 
-    phone = serializers.CharField(max_length=20)
-    otp_code = serializers.CharField(max_length=6, min_length=6)
 
-    def validate_otp_code(self, value: str) -> str:
-        """
-        Valida que el código OTP sea numérico.
-        """
-        if not value.isdigit():
-            raise serializers.ValidationError("El código OTP debe contener solo dígitos.")
-        return value
 
 
 class UserSerializer(serializers.ModelSerializer):
@@ -148,9 +93,32 @@ class AdminUserSerializer(serializers.ModelSerializer):
             "last_name",
             "role",
             "is_active",
+            "is_deleted",
             "created_at",
         ]
         read_only_fields = fields
+
+
+class AdminCreateUserSerializer(serializers.Serializer):
+    """
+    Serializer para dar de alta un usuario desde el panel admin.
+    Endpoint: POST /api/v1/admin/users/
+    """
+
+    phone = serializers.CharField(max_length=20)
+    first_name = serializers.CharField(max_length=100)
+    last_name = serializers.CharField(max_length=100, required=False, allow_blank=True, default="")
+    email = serializers.EmailField(required=False, allow_null=True, allow_blank=True, default=None)
+    role = serializers.ChoiceField(choices=UserRole.choices, default=UserRole.CUSTOMER)
+
+    def validate_phone(self, value: str) -> str:
+        try:
+            return normalize_mx_phone(value)
+        except ValueError as e:
+            raise serializers.ValidationError(str(e))
+
+    def validate_email(self, value: str | None) -> str | None:
+        return value or None
 
 
 class UpdateUserRoleSerializer(serializers.Serializer):
@@ -160,3 +128,15 @@ class UpdateUserRoleSerializer(serializers.Serializer):
     """
 
     role = serializers.ChoiceField(choices=UserRole.choices)
+
+
+class BulkDeleteUsersSerializer(serializers.Serializer):
+    """
+    Endpoint: POST /api/v1/admin/users/bulk-delete/
+    """
+
+    user_ids = serializers.ListField(
+        child=serializers.UUIDField(),
+        min_length=1,
+        max_length=200,
+    )

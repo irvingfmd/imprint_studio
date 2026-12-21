@@ -31,6 +31,33 @@ class TestGetAllUsers:
     def test_sin_usuarios_retorna_queryset_vacio(self, db):
         assert get_all_users().count() == 0
 
+    def test_busca_por_nombre(self, db):
+        u1 = User.objects.create_user(phone="+529611800003", first_name="María", last_name="López")
+        u2 = User.objects.create_user(phone="+529611800004", first_name="Juan", last_name="Pérez")
+        ids = list(get_all_users(search="maría").values_list("id", flat=True))
+        assert ids == [u1.id]
+        ids = list(get_all_users(search="lópez").values_list("id", flat=True))
+        assert ids == [u1.id]
+        assert u2.id not in ids
+
+    def test_filtro_activos_excluye_inactivos_y_eliminados(self, db):
+        activo = User.objects.create_user(phone="+529611800010", first_name="Activo")
+        User.objects.create_user(phone="+529611800011", first_name="Inactivo", is_active=False)
+        User.objects.create_user(phone="+529611800012", first_name="Eliminado", is_active=False, is_deleted=True)
+        assert list(get_all_users(status="active").values_list("id", flat=True)) == [activo.id]
+
+    def test_filtro_inactivos_incluye_eliminados(self, db):
+        User.objects.create_user(phone="+529611800013", first_name="Activo")
+        inactivo = User.objects.create_user(phone="+529611800014", first_name="Inactivo", is_active=False)
+        eliminado = User.objects.create_user(phone="+529611800015", first_name="Eliminado", is_active=False, is_deleted=True)
+        ids = set(get_all_users(status="inactive").values_list("id", flat=True))
+        assert ids == {inactivo.id, eliminado.id}
+
+    def test_busca_por_telefono(self, db):
+        u1 = User.objects.create_user(phone="+529611800005", first_name="Ana")
+        ids = list(get_all_users(search="9611800005").values_list("id", flat=True))
+        assert ids == [u1.id]
+
 
 @pytest.mark.django_db
 class TestGetUserById:
