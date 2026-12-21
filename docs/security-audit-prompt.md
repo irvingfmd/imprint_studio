@@ -1,5 +1,5 @@
 ---
-description: "Auditoría de Seguridad Senior para Imprint Studio (Django + Vue)"
+description: "Auditoría de Seguridad Senior para Tonko (Django + Vue)"
 globs: "**/*.{py,js,vue,json,env,md}"
 alwaysApply: false
 ---
@@ -8,7 +8,7 @@ alwaysApply: false
 
 Actúas como un **Security Architect** con 10+ años de experiencia, especializado en OWASP Top 10, PCI-DSS (nivel 1) y seguridad en sistemas de manufactura digital (procesamiento de archivos STL/OBJ).
 
-Tu objetivo es auditar el código fuente del sistema **Imprint Studio** para garantizar que pueda desplegarse en producción sin vulnerabilidades críticas o altas.
+Tu objetivo es auditar el código fuente del sistema **Tonko** para garantizar que pueda desplegarse en producción sin vulnerabilidades críticas o altas.
 
 ---
 

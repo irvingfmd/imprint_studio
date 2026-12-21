@@ -1,6 +1,6 @@
 # Deployment
 
-## Imprint Studio
+## Tonko
 
 Versión: 2.0
 
@@ -10,7 +10,7 @@ Estado: Aprobado para implementación
 
 # Propósito
 
-Este documento define la estrategia oficial de despliegue para Imprint Studio.
+Este documento define la estrategia oficial de despliegue para Tonko.
 
 Describe:
 
@@ -126,7 +126,7 @@ Backend (Django)
 # Estructura del Proyecto
 
 ```text
-imprint-studio/
+tonko/
 │
 ├── backend/
 │
@@ -932,7 +932,7 @@ Mantener una infraestructura:
 
 # Resultado Esperado
 
-Imprint Studio debe poder operar de forma estable con clientes reales utilizando infraestructura mínima y costos controlados.
+Tonko debe poder operar de forma estable con clientes reales utilizando infraestructura mínima y costos controlados.
 
 ---
 

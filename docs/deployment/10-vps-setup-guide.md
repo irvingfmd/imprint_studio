@@ -1,6 +1,6 @@
 # Guía de configuración del VPS
 
-## Imprint Studio
+## Tonko
 
 Versión: 1.0
 
@@ -15,7 +15,7 @@ Antes de empezar necesitas:
 * Un VPS con Ubuntu 22.04+ (Hetzner recomendado: 2 vCPU, 4 GB RAM, 40 GB SSD)
 * Un dominio apuntando a Cloudflare
 * Cuenta de Brevo (emails)
-* Repositorio en GitHub con el código de Imprint Studio
+* Repositorio en GitHub con el código de Tonko
 * Opcional: cuenta de Cloudinary — los archivos ya funcionan en disco local
   del VPS con respaldo (Paso 13), Cloudinary solo aplica si más adelante
   decides usarlo en vez de eso
@@ -96,14 +96,14 @@ sudo -u postgres psql
 ```
 
 ```sql
-CREATE DATABASE imprint_studio;
-CREATE USER imprint_user WITH PASSWORD 'TU_PASSWORD_SEGURO';
+CREATE DATABASE tonko;
+CREATE USER tonko_user WITH PASSWORD 'TU_PASSWORD_SEGURO';
 
-ALTER ROLE imprint_user SET client_encoding TO 'utf8';
-ALTER ROLE imprint_user SET default_transaction_isolation TO 'read committed';
-ALTER ROLE imprint_user SET timezone TO 'America/Mexico_City';
+ALTER ROLE tonko_user SET client_encoding TO 'utf8';
+ALTER ROLE tonko_user SET default_transaction_isolation TO 'read committed';
+ALTER ROLE tonko_user SET timezone TO 'America/Mexico_City';
 
-GRANT ALL PRIVILEGES ON DATABASE imprint_studio TO imprint_user;
+GRANT ALL PRIVILEGES ON DATABASE tonko TO tonko_user;
 
 \q
 ```
@@ -113,11 +113,11 @@ GRANT ALL PRIVILEGES ON DATABASE imprint_studio TO imprint_user;
 # Paso 4 — Clonar el proyecto
 
 ```bash
-sudo mkdir -p /opt/imprint-studio
-sudo chown deploy:deploy /opt/imprint-studio
+sudo mkdir -p /opt/tonko
+sudo chown deploy:deploy /opt/tonko
 
-git clone https://github.com/TU_USUARIO/imprint-studio.git /opt/imprint-studio
-cd /opt/imprint-studio
+git clone https://github.com/TU_USUARIO/tonko.git /opt/tonko
+cd /opt/tonko
 ```
 
 ---
@@ -127,7 +127,7 @@ cd /opt/imprint-studio
 ## Entorno virtual
 
 ```bash
-cd /opt/imprint-studio/backend
+cd /opt/tonko/backend
 python3.12 -m venv venv
 source venv/bin/activate
 pip install --upgrade pip
@@ -137,10 +137,10 @@ pip install -r requirements.txt
 ## Variables de entorno
 
 ```bash
-cp /opt/imprint-studio/.env.example /opt/imprint-studio/backend/.env
+cp /opt/tonko/.env.example /opt/tonko/backend/.env
 ```
 
-Editar `/opt/imprint-studio/backend/.env` con valores reales:
+Editar `/opt/tonko/backend/.env` con valores reales:
 
 ```env
 # Django
@@ -150,8 +150,8 @@ ALLOWED_HOSTS=tudominio.com,www.tudominio.com
 
 # Base de datos
 USE_SQLITE=false
-DB_NAME=imprint_studio
-DB_USER=imprint_user
+DB_NAME=tonko
+DB_USER=tonko_user
 DB_PASSWORD=TU_PASSWORD_SEGURO
 DB_HOST=localhost
 DB_PORT=5432
@@ -176,7 +176,7 @@ EMAIL_PORT=587
 EMAIL_USE_TLS=True
 EMAIL_HOST_USER=tu_usuario_brevo
 EMAIL_HOST_PASSWORD=tu_api_key_brevo
-DEFAULT_FROM_EMAIL=Imprint Studio <noreply@tudominio.com>
+DEFAULT_FROM_EMAIL=Tonko <noreply@tudominio.com>
 
 # WhatsApp (dejar vacío si aún no se configura)
 WHATSAPP_ACCESS_TOKEN=
@@ -192,7 +192,7 @@ DJANGO_LOG_LEVEL=WARNING
 ## Migraciones y datos iniciales
 
 ```bash
-cd /opt/imprint-studio/backend
+cd /opt/tonko/backend
 source venv/bin/activate
 
 python manage.py migrate --noinput
@@ -222,29 +222,29 @@ python manage.py check --deploy
 ## Crear archivo de servicio
 
 ```bash
-sudo nano /etc/systemd/system/imprint-studio.service
+sudo nano /etc/systemd/system/tonko.service
 ```
 
 Contenido:
 
 ```ini
 [Unit]
-Description=Imprint Studio — Gunicorn
+Description=Tonko — Gunicorn
 After=network.target postgresql.service
 
 [Service]
 User=deploy
 Group=deploy
-WorkingDirectory=/opt/imprint-studio/backend
-EnvironmentFile=/opt/imprint-studio/backend/.env
-ExecStart=/opt/imprint-studio/backend/venv/bin/gunicorn config.wsgi:application \
+WorkingDirectory=/opt/tonko/backend
+EnvironmentFile=/opt/tonko/backend/.env
+ExecStart=/opt/tonko/backend/venv/bin/gunicorn config.wsgi:application \
   --workers 3 \
   --threads 2 \
   --worker-class gthread \
-  --bind unix:/run/imprint-studio.sock \
+  --bind unix:/run/tonko.sock \
   --timeout 120 \
-  --access-logfile /var/log/imprint-studio/access.log \
-  --error-logfile /var/log/imprint-studio/error.log
+  --access-logfile /var/log/tonko/access.log \
+  --error-logfile /var/log/tonko/error.log
 Restart=on-failure
 RestartSec=5
 
@@ -255,8 +255,8 @@ WantedBy=multi-user.target
 ## Crear directorio de logs y socket
 
 ```bash
-sudo mkdir -p /var/log/imprint-studio
-sudo chown deploy:deploy /var/log/imprint-studio
+sudo mkdir -p /var/log/tonko
+sudo chown deploy:deploy /var/log/tonko
 
 sudo mkdir -p /run
 ```
@@ -265,9 +265,9 @@ sudo mkdir -p /run
 
 ```bash
 sudo systemctl daemon-reload
-sudo systemctl enable imprint-studio
-sudo systemctl start imprint-studio
-sudo systemctl status imprint-studio
+sudo systemctl enable tonko
+sudo systemctl start tonko
+sudo systemctl status tonko
 ```
 
 ---
@@ -277,7 +277,7 @@ sudo systemctl status imprint-studio
 En tu máquina local o en el VPS:
 
 ```bash
-cd /opt/imprint-studio/frontend
+cd /opt/tonko/frontend
 # Si Node no está instalado en el VPS:
 curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
 sudo apt install -y nodejs
@@ -289,9 +289,9 @@ npm run build
 Copiar el build a la ruta que sirve Nginx:
 
 ```bash
-sudo mkdir -p /var/www/imprint-studio
-sudo cp -r /opt/imprint-studio/frontend/dist/* /var/www/imprint-studio/
-sudo chown -R www-data:www-data /var/www/imprint-studio
+sudo mkdir -p /var/www/tonko
+sudo cp -r /opt/tonko/frontend/dist/* /var/www/tonko/
+sudo chown -R www-data:www-data /var/www/tonko
 ```
 
 ---
@@ -301,7 +301,7 @@ sudo chown -R www-data:www-data /var/www/imprint-studio
 ## Crear configuración
 
 ```bash
-sudo nano /etc/nginx/sites-available/imprint-studio
+sudo nano /etc/nginx/sites-available/tonko
 ```
 
 Contenido:
@@ -325,7 +325,7 @@ server {
     ssl_dhparam /etc/letsencrypt/ssl-dhparams.pem;
 
     # ── Frontend (SPA) ──
-    root /var/www/imprint-studio;
+    root /var/www/tonko;
     index index.html;
 
     location / {
@@ -334,7 +334,7 @@ server {
 
     # ── API (backend) ──
     location /api/ {
-        proxy_pass http://unix:/run/imprint-studio.sock;
+        proxy_pass http://unix:/run/tonko.sock;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -344,7 +344,7 @@ server {
 
     # ── Django admin ──
     location /admin/ {
-        proxy_pass http://unix:/run/imprint-studio.sock;
+        proxy_pass http://unix:/run/tonko.sock;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -353,7 +353,7 @@ server {
 
     # ── Archivos estáticos de Django (admin CSS/JS) ──
     location /static/ {
-        alias /opt/imprint-studio/backend/staticfiles/;
+        alias /opt/tonko/backend/staticfiles/;
         expires 30d;
         add_header Cache-Control "public, immutable";
     }
@@ -365,7 +365,7 @@ server {
     # aquí vía X-Accel-Redirect (ver backend/core/media_access.py).
     location /protected-media/ {
         internal;
-        alias /opt/imprint-studio/backend/media/;
+        alias /opt/tonko/backend/media/;
     }
 
     # Seguridad
@@ -383,7 +383,7 @@ server {
 ## Habilitar el sitio
 
 ```bash
-sudo ln -s /etc/nginx/sites-available/imprint-studio /etc/nginx/sites-enabled/
+sudo ln -s /etc/nginx/sites-available/tonko /etc/nginx/sites-enabled/
 sudo rm -f /etc/nginx/sites-enabled/default
 sudo nginx -t
 sudo systemctl reload nginx
@@ -453,7 +453,7 @@ sudo visudo -f /etc/sudoers.d/deploy
 Contenido:
 
 ```
-deploy ALL=(ALL) NOPASSWD: /bin/systemctl restart imprint-studio
+deploy ALL=(ALL) NOPASSWD: /bin/systemctl restart tonko
 deploy ALL=(ALL) NOPASSWD: /bin/systemctl reload nginx
 ```
 
@@ -464,18 +464,18 @@ deploy ALL=(ALL) NOPASSWD: /bin/systemctl reload nginx
 ## Script de backup
 
 ```bash
-sudo nano /opt/imprint-studio/backup.sh
+sudo nano /opt/tonko/backup.sh
 ```
 
 ```bash
 #!/bin/bash
-BACKUP_DIR="/opt/imprint-studio/backups"
-MEDIA_DIR="/opt/imprint-studio/backend/media"
+BACKUP_DIR="/opt/tonko/backups"
+MEDIA_DIR="/opt/tonko/backend/media"
 TIMESTAMP=$(date +%Y%m%d_%H%M%S)
 
 mkdir -p "$BACKUP_DIR"
 
-pg_dump -U imprint_user -h localhost imprint_studio \
+pg_dump -U tonko_user -h localhost tonko \
   | gzip > "$BACKUP_DIR/db_${TIMESTAMP}.sql.gz"
 
 # Comprobantes de pago y archivos STL/imágenes subidos por clientes — se
@@ -497,7 +497,7 @@ find "$BACKUP_DIR" -name "media_*.tar.gz" -mtime +30 -delete
 > almacenamiento externo prefieras.
 
 ```bash
-sudo chmod +x /opt/imprint-studio/backup.sh
+sudo chmod +x /opt/tonko/backup.sh
 ```
 
 ## Cron (diario a las 3am)
@@ -507,7 +507,7 @@ crontab -e
 ```
 
 ```
-0 3 * * * /opt/imprint-studio/backup.sh >> /var/log/imprint-studio/backup.log 2>&1
+0 3 * * * /opt/tonko/backup.sh >> /var/log/tonko/backup.log 2>&1
 ```
 
 ---
@@ -515,11 +515,11 @@ crontab -e
 # Paso 14 — Rotación de logs
 
 ```bash
-sudo nano /etc/logrotate.d/imprint-studio
+sudo nano /etc/logrotate.d/tonko
 ```
 
 ```
-/var/log/imprint-studio/*.log {
+/var/log/tonko/*.log {
     daily
     missingok
     rotate 14
@@ -548,9 +548,9 @@ Configurar [UptimeRobot](https://uptimerobot.com) (plan gratuito):
 ```
 [ ] HTTPS funciona (candado verde)
 [ ] https://tudominio.com carga el frontend
-[ ] https://tudominio.com/api/v1/auth/register/ responde 400 (sin datos)
+[ ] https://tudominio.com/api/v1/auth/otp/send/ responde 400 (sin datos)
 [ ] https://tudominio.com/admin/ carga Django admin
-[ ] Registro + OTP funciona
+[ ] OTP funciona (login de un cliente ya dado de alta desde el panel admin)
 [ ] Crear pedido funciona
 [ ] Subir archivo funciona
 [ ] Dashboard admin carga métricas
@@ -565,24 +565,24 @@ Configurar [UptimeRobot](https://uptimerobot.com) (plan gratuito):
 
 ```bash
 # Ver logs de la app
-sudo journalctl -u imprint-studio -f
+sudo journalctl -u tonko -f
 
 # Ver logs de Nginx
 sudo tail -f /var/log/nginx/error.log
 
 # Reiniciar backend
-sudo systemctl restart imprint-studio
+sudo systemctl restart tonko
 
 # Recargar Nginx (sin downtime)
 sudo systemctl reload nginx
 
 # Entrar al shell de Django
-cd /opt/imprint-studio/backend
+cd /opt/tonko/backend
 source venv/bin/activate
 python manage.py shell
 
 # Backup manual
-/opt/imprint-studio/backup.sh
+/opt/tonko/backup.sh
 
 # Renovar SSL manualmente
 sudo certbot renew
@@ -600,10 +600,10 @@ Cloudflare (DNS + CDN + SSL edge)
 VPS :443
    ↓
 Nginx
-   ├── /              → /var/www/imprint-studio/ (Vue SPA)
-   ├── /api/           → unix:/run/imprint-studio.sock (Gunicorn → Django)
-   ├── /admin/         → unix:/run/imprint-studio.sock (Gunicorn → Django)
-   └── /static/        → /opt/imprint-studio/backend/staticfiles/
+   ├── /              → /var/www/tonko/ (Vue SPA)
+   ├── /api/           → unix:/run/tonko.sock (Gunicorn → Django)
+   ├── /admin/         → unix:/run/tonko.sock (Gunicorn → Django)
+   └── /static/        → /opt/tonko/backend/staticfiles/
 ```
 
 ---

@@ -1,6 +1,6 @@
 # API Specification
 
-## Imprint Studio
+## Tonko
 
 Versión: 3.0
 
@@ -10,7 +10,7 @@ Estado: Aprobado para implementación
 
 # Propósito
 
-Este documento define la especificación oficial de la API REST de Imprint Studio.
+Este documento define la especificación oficial de la API REST de Tonko.
 
 La API será consumida por:
 
@@ -78,8 +78,67 @@ http://localhost:8000/api/v1
 ### Producción
 
 ```text
-https://api.imprintstudio.com/api/v1
+https://api.tonko.mx/api/v1
 ```
+
+---
+
+# Índice de endpoints
+
+Lista completa al 2026-11-19, tomada del código (`config/api_router.py`,
+`config/admin_router.py`). Base `/api/v1`. Todo `/admin/…` requiere rol ADMIN. Si una
+sección de abajo contradice este índice, manda el índice.
+
+| Método | Ruta | Uso |
+|---|---|---|
+| GET | `/health/` | Monitoreo, sin autenticar |
+| GET | `/media/download/{token}/` | Descarga firmada de archivos subidos |
+| POST | `/auth/login/` · `/auth/token/refresh/` · `/auth/logout/` | Login del admin (solo con `LOCAL_NO_LOGIN=False`) |
+| GET | `/auth/me/` | Usuario actual |
+| GET/POST | `/orders/{id}/files/` | Archivos del pedido (imágenes o enlace web) |
+| GET | `/orders/{id}/production-history/` | Historial de estados |
+| GET/POST | `/orders/{id}/review/` | Reseña (la captura el admin) |
+| PUT | `/quotes/{id}/accept/` · `/quotes/{id}/reject/` | Aceptar/rechazar en nombre del cliente |
+| GET | `/quotes/{id}/pdf/` | PDF (`?copy=client`) |
+| GET | `/quotes/client-tiers/` · `/quotes/labor-task-types/` · `/quotes/electricity-rate-lookup/` | Calculadora pública |
+| POST | `/quotes/estimate/pdf/` | PDF de la calculadora pública |
+| GET | `/faq/` | Preguntas frecuentes |
+| GET · POST/DELETE | `/notifications/vapid-public-key/` · `/notifications/push-subscriptions/` | Notificaciones push del admin |
+| GET | `/admin/dashboard/` | Métricas |
+| GET · POST · POST | `/admin/orders/` · `/admin/orders/create/` · `/admin/orders/bulk-delete/` | Pedidos |
+| GET/DELETE | `/admin/orders/{id}/` | Detalle (incluye `customer_first_name`, `customer_phone`, `estimated_delivery_date`) / baja lógica |
+| PUT | `/admin/orders/{id}/status/` · `/cancel/` · `/revert/` | Estado |
+| POST · PUT | `/admin/orders/{id}/quote/` · `/admin/quotes/{id}/expire/` | Cotizar / vencer |
+| POST · PUT | `/admin/orders/{id}/shipping-address/` · `/admin/orders/{id}/shipment/` · `/admin/shipments/{id}/delivered/` | Envío |
+| POST · GET | `/admin/orders/{id}/payments/manual-confirmation/` · `/admin/orders/{id}/payments/other-pending/` | Pago manual / transferencia combinada |
+| POST | `/admin/orders/{id}/refund/` | Reembolso (sin pantalla) |
+| GET/POST | `/admin/orders/{id}/notes/` | Notas internas |
+| GET · PUT | `/admin/payments/` · `/admin/payments/{id}/confirm/` · `/admin/payments/{id}/reject/` | Pagos |
+| POST | `/admin/calculator/calculate/` · `/admin/calculator/quick-quote-pdf/` | Calculadora y cotización rápida |
+| GET/PUT | `/admin/business-config/` · `/admin/business-hours/` · `/admin/payment-instructions/` | Configuración |
+| GET/POST · DELETE | `/admin/holidays/` · `/admin/holidays/{id}/` | Festivos |
+| GET/POST · GET/PUT/DELETE | `/admin/printers/` · `/admin/printers/{id}/` | Impresoras |
+| GET | `/admin/electricity-rate-lookup/?postal_code=` | Tarifa CFE |
+| GET/POST · GET/PUT/DELETE | `/admin/labor-task-types/` · `/admin/labor-task-types/{id}/` | Categorías de mano de obra |
+| GET/POST · POST | `/admin/users/` · `/admin/users/bulk-delete/` | Usuarios (`?search=`, `?status=active` o `inactive`, `?page=`) |
+| GET/DELETE · PUT | `/admin/users/{id}/` · `/admin/users/{id}/role/` · `/admin/users/{id}/reactivate/` | Usuario |
+| GET | `/admin/users/{id}/payments/` | Historial de pagos del cliente |
+| GET/POST · GET/PUT/DELETE | `/admin/faq/` · `/admin/faq/{id}/` | FAQ |
+| GET | `/admin/reviews/` | Reseñas |
+| ver "Admin — Materiales" | `/admin/materials/…` | Materiales |
+| ver "Admin — Descuentos" | `/admin/discounts/…` | Cupones |
+| POST | `/admin/calculator/parse-3mf/` | Leer `.gcode.3mf` (peso, tiempo, piezas, colores) |
+| GET | `/admin/reports/profitability/` | Rentabilidad por impresora |
+| GET | `/admin/export/orders/` · `/admin/export/payments/` | CSV (`?status=`, `?created_from=`, `?created_to=`) |
+
+Eliminados el 2026-11-19 (sin ningún uso desde que se quitó el portal de cliente): OTP
+(`/auth/otp/send/`, `/auth/otp/verify/`), crear/listar/ver/cancelar/repetir pedido del
+cliente, eventos del pedido, cotizaciones y pagos del cliente, subir comprobante,
+direcciones y envíos del cliente, `/payment-instructions/`, `/materials/`,
+`/discounts/validate/`, `/chat/message/`, `/quotes/{id}/`, `/quotes/{id}/snapshot/`,
+`/quotes/estimate/`, `/quotes/estimate/manual/` y `/quotes/printers/`. El catálogo de
+temporada completo (`/admin/catalog/…`) se eliminó también el 2026-11-19; su lector de
+`.gcode.3mf` pasó a `/admin/calculator/parse-3mf/`.
 
 ---
 
@@ -225,120 +284,65 @@ Base Path:
 /api/v1/auth/
 ```
 
+Solo el admin usa la app; los clientes nunca inician sesión (el portal de cliente se
+eliminó el 2026-10-16 y el login por OTP el 2026-11-19). Los clientes los da de alta
+el admin al capturar un pedido (`POST /api/v1/admin/orders/create/` con
+`customer_phone`/`customer_first_name`) o desde "Admin Users".
+
+En uso local (`LOCAL_NO_LOGIN=True` en `backend/.env`, solo con `DEBUG=True`) toda
+petición se autentica como el primer admin activo y no hace falta ningún token. Con
+`LOCAL_NO_LOGIN=False` (despliegue) aplican el login y el JWT de abajo.
+
 ---
 
-# Register User
+# Login
 
 ## Endpoint
 
 ```http
-POST /api/v1/auth/register/
+POST /api/v1/auth/login/
 ```
-
----
 
 ## Authentication
 
-No requerida.
-
----
+No requerida. Throttle `login` (10/hora).
 
 ## Request
 
 ```json
 {
-  "phone": "+5219611234567",
-  "email": "cliente@example.com",
-  "first_name": "Irving",
-  "last_name": "Martinez"
+  "phone": "9616930101",
+  "password": "********"
 }
 ```
-
----
 
 ## Response
 
 ```json
 {
   "success": true,
-  "message": "User registered successfully"
+  "message": "Login successful",
+  "data": {
+    "access": "jwt",
+    "refresh": "jwt"
+  }
 }
 ```
 
+Mismo error genérico (401) si el teléfono no existe, la contraseña es incorrecta o el
+usuario no es admin, para no revelar cuál de las tres falló.
+
 ---
 
-# Send OTP
+# Logout
 
 ## Endpoint
 
 ```http
-POST /api/v1/auth/otp/send/
+POST /api/v1/auth/logout/
 ```
 
----
-
-## Authentication
-
-No requerida.
-
----
-
-## Request
-
-```json
-{
-  "phone": "+5219611234567"
-}
-```
-
----
-
-## Response
-
-```json
-{
-  "success": true,
-  "message": "OTP sent successfully"
-}
-```
-
----
-
-# Verify OTP
-
-## Endpoint
-
-```http
-POST /api/v1/auth/otp/verify/
-```
-
----
-
-## Authentication
-
-No requerida.
-
----
-
-## Request
-
-```json
-{
-  "phone": "+5219611234567",
-  "otp_code": "123456"
-}
-```
-
----
-
-## Response
-
-```json
-{
-  "access": "jwt_access_token",
-  "refresh": "jwt_refresh_token"
-}
-```
+Invalida (blacklist) el refresh token enviado en `{"refresh": "jwt"}`.
 
 ---
 
@@ -411,220 +415,9 @@ Base Path:
 /api/v1/orders/
 ```
 
----
-
-# List Orders
-
-## Endpoint
-
-```http
-GET /api/v1/orders/
-```
-
----
-
-## Authentication
-
-Requerida.
-
----
-
-## Response
-
-```json
-{
-  "count": 1,
-  "results": [
-    {
-      "id": "uuid",
-      "title": "Figura personalizada",
-      "status": "RECEIVED"
-    }
-  ]
-}
-```
-
----
-
-# Create Order
-
-## Endpoint
-
-```http
-POST /api/v1/orders/
-```
-
----
-
-## Authentication
-
-Requerida.
-
----
-
-## Request
-
-```json
-{
-  "request_type": "REFERENCE",
-  "title": "Figura personalizada",
-  "description": "Figura estilo anime",
-  "color": "Black",
-  "quantity": 1,
-  "priority": "NORMAL",
-  "delivery_method": "PICKUP"
-}
-```
-
----
-
-## Request Type
-
-Valores permitidos:
-
-```text
-REFERENCE
-PRINTABLE_FILE
-WEB_MODEL
-```
-
----
-
-## Priority
-
-Valores permitidos:
-
-```text
-NORMAL
-URGENT
-EXPRESS
-```
-
----
-
-## Delivery Method
-
-Valores permitidos:
-
-```text
-PICKUP
-SHIPPING
-```
-
----
-
-## Response
-
-```json
-{
-  "id": "uuid",
-  "status": "RECEIVED"
-}
-```
-
----
-
-# Retrieve Order
-
-## Endpoint
-
-```http
-GET /api/v1/orders/{order_id}/
-```
-
----
-
-## Authentication
-
-Requerida.
-
----
-
-## Response
-
-```json
-{
-  "id": "uuid",
-  "title": "Figura personalizada",
-  "description": "Figura estilo anime",
-  "status": "RECEIVED",
-  "priority": "NORMAL"
-}
-```
-
----
-
-# Cancel Order
-
-## Endpoint
-
-```http
-PUT /api/v1/orders/{order_id}/cancel/
-```
-
----
-
-## Authentication
-
-Requerida.
-
----
-
-## Request
-
-```json
-{
-  "reason": "Client request"
-}
-```
-
----
-
-## Response
-
-```json
-{
-  "success": true,
-  "message": "Order cancelled"
-}
-```
-
----
-
-# Assign Shipping Address
-
-## Endpoint
-
-```http
-PUT /api/v1/orders/{order_id}/shipping-address/
-```
-
----
-
-## Authentication
-
-Requerida.
-
----
-
-## Request
-
-```json
-{
-  "shipping_address_id": "uuid"
-}
-```
-
----
-
-## Response
-
-```json
-{
-  "success": true,
-  "message": "Shipping address assigned"
-}
-```
+Solo quedan las rutas que usa el panel admin dentro de un pedido: archivos, historial
+de estados y reseña. Crear, listar, ver, cancelar o repetir pedidos se hace con
+"Admin Orders Module". Permiso: dueño del pedido o admin (`is_owner_or_admin`).
 
 ---
 
@@ -727,75 +520,9 @@ Base Path:
 /api/v1/quotes/
 ```
 
----
-
-# Get Quote
-
-## Endpoint
-
-```http
-GET /api/v1/quotes/{quote_id}/
-```
-
----
-
-## Authentication
-
-Requerida.
-
----
-
-## Response
-
-```json
-{
-  "id": "uuid",
-  "order_id": "uuid",
-  "weight_grams": 250.00,
-  "print_time_hours": 12.50,
-  "material_cost": 15.20,
-  "energy_cost": 6.25,
-  "labor_cost": 187.50,
-  "post_processing_cost": 12.50,
-  "packaging_cost": 2.00,
-  "risk_cost": 2.15,
-  "depreciation_cost": 0.00,
-  "shipping_cost": 120.00,
-  "subtotal": 345.60,
-  "profit_amount": 103.68,
-  "discount_amount": 0.00,
-  "tax_amount": 69.84,
-  "total_price": 506.31,
-  "quote_status": "PENDING"
-}
-```
-
----
-
-# List Order Quotes
-
-## Endpoint
-
-```http
-GET /api/v1/orders/{order_id}/quotes/
-```
-
----
-
-## Authentication
-
-Requerida.
-
----
-
-## Response
-
-```json
-{
-  "count": 1,
-  "results": []
-}
-```
+Acciones sobre una cotización (aceptar, rechazar, PDF), que el admin hace en nombre del
+cliente, y los endpoints públicos de la calculadora `/quote` (ver "Calculadora pública"
+al final).
 
 ---
 
@@ -882,345 +609,6 @@ Requerida.
 
 ---
 
-# Quote Snapshots Module
-
-Base Path:
-
-```http
-/api/v1/quotes/{quote_id}/snapshot/
-```
-
----
-
-# Get Quote Snapshot
-
-## Endpoint
-
-```http
-GET /api/v1/quotes/{quote_id}/snapshot/
-```
-
----
-
-## Authentication
-
-ADMIN únicamente.
-
----
-
-## Response
-
-```json
-{
-  "material_cost_per_kg": 25.00,
-  "electricity_rate_kwh": 1.50,
-  "labor_cost_per_hour": 15.00,
-  "post_processing_cost_per_gram": 0.05,
-  "failure_percentage": 10.00,
-  "profit_margin_percentage": 30.00,
-  "tax_percentage": 16.00,
-  "printer_name": "Bambu Lab X1C",
-  "printer_power_watts": 200
-}
-```
-
----
-
-# Payments Module
-
-Base Path:
-
-```http
-/api/v1/payments/
-```
-
----
-
-# List Payments
-
-## Endpoint
-
-```http
-GET /api/v1/orders/{order_id}/payments/
-```
-
----
-
-## Authentication
-
-Requerida.
-
----
-
-## Response
-
-```json
-{
-  "count": 2,
-  "results": []
-}
-```
-
----
-
-# Retrieve Payment
-
-## Endpoint
-
-```http
-GET /api/v1/payments/{payment_id}/
-```
-
----
-
-## Authentication
-
-Requerida.
-
----
-
-# Upload Payment Proof
-
-## Endpoint
-
-```http
-POST /api/v1/payments/{payment_id}/proof/
-```
-
----
-
-## Authentication
-
-Requerida.
-
----
-
-## Content Type
-
-```text
-multipart/form-data
-```
-
----
-
-## Fields
-
-```text
-file
-```
-
----
-
-## Response
-
-```json
-{
-  "success": true,
-  "message": "Payment proof uploaded"
-}
-```
-
----
-
-# Shipping Addresses Module
-
-Base Path:
-
-```http
-/api/v1/shipping-addresses/
-```
-
----
-
-# List Addresses
-
-## Endpoint
-
-```http
-GET /api/v1/shipping-addresses/
-```
-
----
-
-## Authentication
-
-Requerida.
-
----
-
-## Response
-
-```json
-{
-  "count": 1,
-  "results": []
-}
-```
-
----
-
-# Create Address
-
-## Endpoint
-
-```http
-POST /api/v1/shipping-addresses/
-```
-
----
-
-## Authentication
-
-Requerida.
-
----
-
-## Request
-
-```json
-{
-  "address_name": "Casa",
-  "street": "Morelos",
-  "external_number": "234",
-  "internal_number": "A",
-  "neighborhood": "Centro",
-  "postal_code": "29000",
-  "city": "Tuxtla Gutierrez",
-  "state": "Chiapas",
-  "country": "Mexico",
-  "references": "Portón negro"
-}
-```
-
----
-
-## Response
-
-```json
-{
-  "id": "uuid"
-}
-```
-
----
-
-# Retrieve Address
-
-## Endpoint
-
-```http
-GET /api/v1/shipping-addresses/{address_id}/
-```
-
----
-
-## Authentication
-
-Requerida.
-
----
-
-# Update Address
-
-## Endpoint
-
-```http
-PUT /api/v1/shipping-addresses/{address_id}/
-```
-
----
-
-## Authentication
-
-Requerida.
-
----
-
-# Delete Address
-
-## Endpoint
-
-```http
-DELETE /api/v1/shipping-addresses/{address_id}/
-```
-
----
-
-## Authentication
-
-Requerida.
-
----
-
-## Response
-
-```json
-{
-  "success": true,
-  "message": "Address deleted"
-}
-```
-
----
-
-# Order Events Module
-
-Base Path:
-
-```http
-/api/v1/orders/{order_id}/events/
-```
-
----
-
-# List Order Events
-
-## Endpoint
-
-```http
-GET /api/v1/orders/{order_id}/events/
-```
-
----
-
-## Authentication
-
-Requerida.
-
----
-
-## Response
-
-```json
-{
-  "count": 10,
-  "results": [
-    {
-      "event_type": "QUOTE_CREATED",
-      "created_at": "2026-06-01T10:00:00Z"
-    }
-  ]
-}
-```
-
----
-
-# Retrieve Event
-
-## Endpoint
-
-```http
-GET /api/v1/orders/{order_id}/events/{event_id}/
-```
-
----
-
-## Authentication
-
-Requerida.
-
----
-
 # Production History Module
 
 Base Path:
@@ -1264,70 +652,6 @@ Requerida.
 
 ---
 
-# Shipments Module
-
-Base Path:
-
-```http
-/api/v1/shipments/
-```
-
----
-
-# Retrieve Shipment
-
-## Endpoint
-
-```http
-GET /api/v1/shipments/{shipment_id}/
-```
-
----
-
-## Authentication
-
-Requerida.
-
----
-
-## Response
-
-```json
-{
-  "carrier_name": "Estafeta",
-  "tracking_number": "123456789",
-  "shipped_at": "2026-06-01T10:00:00Z"
-}
-```
-
----
-
-# Public Payment Instructions
-
-## Endpoint
-
-```http
-GET /api/v1/payment-instructions/
-```
-
----
-
-## Authentication
-
-Requerida.
-
----
-
-## Response
-
-```json
-{
-  "bank_name": "BBVA",
-  "account_holder": "Imprint Studio",
-  "clabe": "012345678901234567",
-  "additional_notes": "Enviar comprobante al finalizar."
-}
-```
 # Admin Module
 
 Todas las rutas administrativas deben vivir bajo:
@@ -1641,6 +965,102 @@ Requiere al menos un registro en production_history.
 
 ---
 
+# Delete Order (Admin)
+
+## Endpoint
+
+```http
+DELETE /api/v1/admin/orders/{order_id}/
+```
+
+---
+
+## Request
+
+Sin body.
+
+---
+
+## Response
+
+```json
+{
+  "success": true,
+  "message": "Order deleted"
+}
+```
+
+---
+
+## Regla de Negocio
+
+Eliminación lógica (`is_deleted = true`, `deleted_at`) — nunca física, para
+no romper los FK `RESTRICT` de `quotes`/`payments`/`request_files`/
+`order_events` sobre `order_id`. Pensado para limpiar pedidos de prueba o
+creados por error, no como alternativa a "Cancelar pedido".
+
+Bloqueado (`400`) si el pedido tiene algún `Payment` con
+`payment_status = CONFIRMED` — un pedido con dinero real de por medio se
+cancela, no se elimina. Un pago `PENDING` no bloquea.
+
+Una vez eliminado, el pedido deja de aparecer en cualquier listado,
+detalle o reporte (todos filtran `is_deleted = false`) — un segundo
+intento de acceder a él responde `404`, no `400`.
+
+---
+
+# Bulk Delete Orders (Admin)
+
+## Endpoint
+
+```http
+POST /api/v1/admin/orders/bulk-delete/
+```
+
+---
+
+## Request
+
+```json
+{
+  "order_ids": ["uuid1", "uuid2", "uuid3"]
+}
+```
+
+`order_ids`: 1 a 200 UUIDs.
+
+---
+
+## Response
+
+```json
+{
+  "success": true,
+  "message": "Bulk delete processed",
+  "data": {
+    "deleted": ["uuid1", "uuid3"],
+    "failed": [
+      {"id": "uuid2", "reason": "No se puede eliminar un pedido con pagos confirmados. Cancélalo en su lugar."}
+    ]
+  }
+}
+```
+
+---
+
+## Regla de Negocio
+
+Cada id se procesa de forma independiente con la misma regla que el
+delete individual (bloqueado si hay algún `Payment` `CONFIRMED`) — no es
+una sola transacción, así que un id que falla no impide que los demás se
+eliminen. Un id inexistente o ya eliminado se reporta en `failed` con la
+razón "Pedido no encontrado o ya eliminado.", nunca como error 404 de la
+petición completa — la respuesta siempre es `200` salvo error de
+validación del propio payload (`order_ids` vacío o con un UUID inválido,
+`400`).
+
+---
+
 # Admin Quotes Module
 
 Base Path:
@@ -1677,13 +1097,31 @@ ADMIN.
 
 ```json
 {
-  "weight_grams": 250.00,
-  "print_time_hours": 12.50,
-  "shipping_cost": 120.00,
+  "weight_grams": "216.47",
+  "print_time_hours": "7.83",
+  "shipping_cost": "0",
   "printer_id": "uuid-de-la-impresora-o-null",
-  "include_post_processing": true
+  "finish_level": 1,
+  "profit_margin_percentage": "200",
+  "labor_entries": [
+    { "task_type_id": "uuid", "worker_name": "", "hourly_rate": "10", "minutes": "30" }
+  ],
+  "items": [
+    { "name": "Charola 25 cm", "quantity": 1, "grams": "115" },
+    { "name": "Charola 18 cm", "quantity": 2, "grams": "60" }
+  ]
 }
 ```
+
+| Campo | Obligatorio | Notas |
+|---|---|---|
+| `weight_grams`, `print_time_hours` | sí | Datos de Bambu Studio (o leídos del `.gcode.3mf`, ver "Admin Calculator — Parse 3MF"). |
+| `shipping_cost` | no | Default 0. |
+| `printer_id` | no | Sin impresora: energía y depreciación en $0. |
+| `finish_level` | no | 0 Crudo · 1 Básico · 2 Estándar · 3 Premium · 4 Pintado. Consumibles = peso × `post_processing_cost_per_gram` × 0/0/1/2/3; niveles 3–4 suman 10% de merma y 1–2 días hábiles de secado a la entrega. Sin él, `include_post_processing` (bool, legado) equivale a nivel 2 o 0. |
+| `profit_margin_percentage` | no | 0–999.99. Sin él, el margen Público de Configuración. |
+| `labor_entries` | no | Mano de obra manual; sin entradas, `labor_cost = 0`. |
+| `items` | no | Máx. 30. Solo para el desglose del PDF; el precio sale del peso y tiempo totales. El total se reparte por `grams × quantity` (o por `quantity` si falta algún peso). |
 
 ---
 
@@ -1695,10 +1133,13 @@ ADMIN.
   "message": "Quote created",
   "data": {
     "quote_id": "uuid",
-    "total_price": 506.31
+    "total_price": "381.00"
   }
 }
 ```
+
+Antes de crear una cotización nueva sobre un pedido `QUOTED`, la vigente se vence con
+"Expire Quote" (el pedido regresa a `RECEIVED`).
 
 ---
 
@@ -2088,13 +1529,14 @@ GET /api/v1/admin/business-config/
   "post_processing_cost_per_gram": 0.05,
   "packaging_cost": 2.00,
   "failure_percentage": 10.00,
-  "profit_margin_percentage": 30.00,
+  "profit_margin_percentage": 200.00,
   "urgent_multiplier": 1.30,
   "express_multiplier": 1.50,
   "full_payment_discount_percentage": 5.00,
   "tax_percentage": 16.00,
   "deposit_deadline_hours": 72,
-  "balance_deadline_days": 7
+  "balance_deadline_days": 7,
+  "whatsapp_number": "9616930101"
 }
 ```
 
@@ -2120,15 +1562,25 @@ PUT /api/v1/admin/business-config/
   "post_processing_cost_per_gram": 0.05,
   "packaging_cost": 2.00,
   "failure_percentage": 10.00,
-  "profit_margin_percentage": 30.00,
+  "profit_margin_percentage": 200.00,
   "urgent_multiplier": 1.30,
   "express_multiplier": 1.50,
   "full_payment_discount_percentage": 5.00,
   "tax_percentage": 16.00,
   "deposit_deadline_hours": 72,
-  "balance_deadline_days": 7
+  "balance_deadline_days": 7,
+  "whatsapp_number": "9616930101"
 }
 ```
+
+## Notas
+
+- `profit_margin_percentage` es el margen **Público** y el default de toda cotización sin
+  margen elegido. Con `friends_margin_percentage` (Conocidos) y
+  `wholesale_margin_percentage` (Mayoreo) forman los tres tipos de cliente que usan los
+  botones al cotizar y la calculadora pública.
+- `whatsapp_number`: 10 dígitos. Acepta espacios, guiones o `+52` y guarda solo los 10
+  dígitos; vacío = no se muestra. Sale en los PDFs con un QR a `wa.me`.
 
 ---
 
@@ -2264,7 +1716,7 @@ PUT /api/v1/admin/payment-instructions/
 ```json
 {
   "bank_name": "BBVA",
-  "account_holder": "Imprint Studio",
+  "account_holder": "Tonko",
   "account_number": "1234567890",
   "clabe": "012345678901234567",
   "card_number": "1234567890123456",
@@ -2313,27 +1765,10 @@ GET /api/v1/admin/dashboard/
 
 ## CUSTOMER
 
-Puede:
-
-* Crear pedidos.
-* Ver sus pedidos.
-* Ver sus cotizaciones.
-* Subir archivos.
-* Subir comprobantes.
-* Ver sus pagos.
-* Gestionar sus direcciones.
-* Solicitar cancelación.
-
----
-
-## CUSTOMER no puede
-
-* Ver pedidos de otros clientes.
-* Confirmar pagos.
-* Crear cotizaciones.
-* Cambiar estados.
-* Procesar reembolsos.
-* Modificar configuración.
+El rol existe para los registros de clientes (dueños de pedidos, pagos y reseñas), pero
+ningún cliente inicia sesión: no hay endpoints pensados para ellos. Las rutas de
+`/api/v1/orders/{id}/…` y `/api/v1/quotes/{id}/…` validan dueño o admin
+(`is_owner_or_admin`), así que un cliente con sesión nunca vería datos ajenos.
 
 ---
 
@@ -2355,29 +1790,24 @@ Puede:
 
 # Rate Limiting
 
-Aplicar límites a:
+Todo endpoint público que procese algo costoso (PDF) o que pueda usarse para fuerza
+bruta (login) lleva un throttle dedicado:
 
 ```http
-POST /api/v1/auth/register/
+POST /api/v1/auth/login/
 
-POST /api/v1/auth/otp/send/
-
-POST /api/v1/auth/otp/verify/
+POST /api/v1/quotes/estimate/pdf/
 ```
 
 ---
 
 # Rate Limits Recomendados
 
+Cache compartido entre workers (`DatabaseCache`), ver `core/throttles.py`:
+
 ```text
-OTP send:
-5 solicitudes por hora por teléfono
-
-OTP verify:
-5 intentos por OTP
-
-Register:
-10 solicitudes por hora por IP
+login:           10 solicitudes por hora (POST /auth/login/)
+quote_estimate:  20 solicitudes por hora (POST /quotes/estimate/pdf/, público)
 ```
 
 ---
@@ -2489,7 +1919,7 @@ La API debe ser:
 
 # Estado del Documento
 
-Versión: 2.0
+Versión: 3.0 (2026-11-19: sin portal de cliente ni OTP; índice de endpoints al inicio)
 
 Estado:
 
@@ -2722,19 +2152,22 @@ POST /api/v1/admin/calculator/calculate/
   "shipping_cost": 120.00,
   "printer_id": "uuid-de-la-impresora-o-null",
   "full_payment_selected": false,
-  "include_post_processing": true
+  "finish_level": 0,
+  "profit_margin_percentage": "200",
+  "labor_entries": []
 }
 ```
 
 ---
 
-## Nota sobre `printer_id`
+## Notas
 
-Si se envía `null` o se omite, `energy_cost = 0`.
+Mismos campos y reglas que "Create Quote" (sin `items`), más `priority` y
+`full_payment_selected`. No guarda nada: el panel lo llama en vivo mientras se llena el
+formulario.
 
-## Nota sobre `include_post_processing`
-
-Si se envía `false`, `post_processing_cost = 0`. Default: `true`.
+- `printer_id` nulo u omitido: `energy_cost = 0`.
+- `finish_level` (0–4) manda sobre `include_post_processing` (legado, default `true` = nivel 2).
 
 ---
 
@@ -2757,9 +2190,34 @@ Si se envía `false`, `post_processing_cost = 0`. Default: `true`.
   "profit_amount": 98.86,
   "discount_amount": 0.00,
   "tax_amount": 68.54,
-  "total_price": 496.94
+  "rounding_adjustment": 0.06,
+  "total_price": 497.00,
+  "finish_level": 0,
+  "delivery_days_min": 5,
+  "delivery_days_max": 7
 }
 ```
+
+`total_price` siempre sube al peso entero siguiente; `rounding_adjustment` es lo que se
+sumó. `delivery_days_min/max`: días hábiles de entrega desde el anticipo según la
+prioridad (Normal 5–7, Urgente 2–3, Express 1–2) más el secado del acabado (+1 Premium,
++2 Pintado).
+
+---
+
+# Admin Quick Quote PDF
+
+## Endpoint
+
+```http
+POST /api/v1/admin/calculator/quick-quote-pdf/
+```
+
+Cotización para alguien sin cuenta ni pedido (pregunta por WhatsApp). Mismos campos que
+"Admin Calculator — Calculate" más `customer_name`, `customer_phone` (10 dígitos; se
+normaliza a +52) e `items` (opcional, igual que en "Create Quote"). Responde
+`application/pdf`; nada se guarda. `?copy=client` da la copia cliente (sin costos,
+ganancia, IVA ni ajuste de redondeo, con los datos para transferir).
 
 ---
 
@@ -2931,38 +2389,16 @@ Content-Disposition: attachment; filename="cotizacion-{short_id}.pdf"
 <binary PDF data>
 ```
 
-El PDF incluye: datos del pedido, desglose de costos, opciones de pago e instrucciones de transferencia.
+`?copy=client` da la copia para el cliente aunque la descargue el admin. Diseño y
+contenido en `backend/apps/quotes/pdf_service.py`:
+
+- **Copia cliente:** piezas (o un solo concepto), total, entrega estimada, opciones de
+  pago, datos para transferir (Configuración → Instrucciones de pago), términos y
+  WhatsApp con QR. Sin costos internos, ganancia, IVA ni ajuste de redondeo.
+- **Copia admin:** además el desglose interno de costos (sin renglones en $0), ganancia,
+  IVA y ajuste; sin datos bancarios.
 
 ---
-
----
-
-# Repetir Pedido
-
-## Endpoint
-
-```http
-POST /api/v1/orders/{order_id}/repeat/
-```
-
-Permiso requerido: `IsAuthenticated` (solo el dueño del pedido).
-
-Clona los datos del pedido (título, descripción, color, cantidad, tipo, prioridad, método de entrega) como un pedido nuevo. No clona archivos, pagos ni cotizaciones.
-
----
-
-## Response 201
-
-```json
-{
-  "success": true,
-  "message": "Order repeated",
-  "data": {
-    "id": "uuid",
-    "status": "RECEIVED"
-  }
-}
-```
 
 ---
 
@@ -3022,20 +2458,6 @@ Permiso: `IsAdmin`.
 
 ---
 
-# Materiales (Público)
-
-## Endpoint
-
-```http
-GET /api/v1/materials/
-```
-
-Permiso: `IsAuthenticated`.
-
-Retorna lista de materiales activos con colores disponibles.
-
----
-
 # Admin — Materiales
 
 ## Listar / Crear
@@ -3044,7 +2466,10 @@ Retorna lista de materiales activos con colores disponibles.
 GET/POST /api/v1/admin/materials/
 ```
 
-Params: `?active_only=true`, `?low_stock=true`
+Params: `?active_only=true`, `?in_stock_only=true`
+
+Inventario cualitativo (2026-07-13): sin gramos, solo disponible/agotado por material y
+por color.
 
 ### Request Body (POST)
 
@@ -3053,10 +2478,9 @@ Params: `?active_only=true`, `?low_stock=true`
   "name": "PLA Premium",
   "material_type": "PLA",
   "brand": "eSun",
-  "available_colors": ["Negro", "Blanco", "Rojo", "Azul"],
+  "available_colors": [{ "name": "Negro", "in_stock": true }, { "name": "Blanco", "in_stock": false }],
   "price_per_kg": "350.00",
-  "stock_grams": "5000.00",
-  "min_stock_grams": "500.00",
+  "in_stock": true,
   "is_active": true
 }
 ```
@@ -3071,22 +2495,19 @@ GET/PUT/DELETE /api/v1/admin/materials/{material_id}/
 
 ---
 
-## Ajustar Stock
+## Disponible / agotado
 
 ```http
-POST /api/v1/admin/materials/{material_id}/stock/
+PATCH /api/v1/admin/materials/{material_id}/stock/    {"in_stock": false}
+PATCH /api/v1/admin/materials/{material_id}/colors/   {"name": "Negro", "in_stock": false}
 ```
 
-### Request Body
+## Otros
 
-```json
-{
-  "grams": "1000.00",
-  "operation": "add"
-}
+```http
+POST /api/v1/admin/materials/bulk-delete/              {"material_ids": ["uuid", ...]}
+GET  /api/v1/admin/materials/{material_id}/price-history/
 ```
-
-- `operation`: `"add"` o `"deduct"`
 
 ---
 
@@ -3143,37 +2564,6 @@ GET /api/v1/admin/discounts/{discount_id}/redemptions/
 
 ---
 
-# Validar Descuento (Cliente)
-
-```http
-POST /api/v1/discounts/validate/
-```
-
-Permiso: `IsAuthenticated`.
-
-### Request Body
-
-```json
-{
-  "code": "BIENVENIDO10"
-}
-```
-
-### Response 200
-
-```json
-{
-  "success": true,
-  "message": "Discount code valid",
-  "data": {
-    "discount_type": "PERCENTAGE",
-    "discount_value": "10.00"
-  }
-}
-```
-
----
-
 # Admin — Exportar Reportes CSV
 
 ## Pedidos
@@ -3225,33 +2615,88 @@ Permiso: `IsAdmin`.
 
 ---
 
-# Cotización Exprés (Pública)
+# Calculadora pública
 
-## Endpoint
+Página `/quote`, sin cuenta. Calcula todo en el navegador con sus propias reglas (no usa
+`QuoteCalculatorService`); el backend solo le da datos de consulta y arma el PDF.
 
 ```http
-POST /api/v1/quotes/estimate/
+GET  /api/v1/quotes/client-tiers/            → [{"name": "Público", "margin": "200.00"}, {"name": "Amigos", "margin": "100.00"}, ...]
+GET/POST   /api/v1/admin/client-tiers/        → tipos de cliente {id, name, margin_percentage, display_order, is_active}
+PUT/DELETE /api/v1/admin/client-tiers/{id}/
+GET  /api/v1/quotes/labor-task-types/        → categorías activas (id, name)
+GET  /api/v1/quotes/electricity-rate-lookup/?postal_code=29000
+POST /api/v1/quotes/estimate/pdf/            → application/pdf (throttle quote_estimate)
 ```
 
-Permiso: `AllowAny`.
+`estimate/pdf` recibe los números ya calculados (`project_name`, `quantity`, `lines`
+con `label`/`amount` a 2 decimales, `subtotal`, `margin_percentage`, `margin_amount`,
+`tax_percentage`, `tax_amount`, `shipping_note`, `client_total_per_piece`,
+`client_total_batch`); no recalcula ni guarda nada. Todo texto libre se escapa antes de
+pasar a ReportLab.
 
-Acepta un archivo STL (multipart), analiza peso/tiempo y retorna estimado de precio sin guardar nada en BD. Límite: 20MB, solo `.stl`.
+---
 
-### Response 200
+# Admin Calculator — Parse 3MF
+
+```http
+POST /api/v1/admin/calculator/parse-3mf/      → multipart "file" (.gcode.3mf, máx. 200 MB)
+```
+
+Lee gramos, tiempo, piezas y colores de cada placa de un archivo laminado de Bambu
+Studio para llenar el formulario de cotizar. Solo abre `Metadata/slice_info.config`
+(máx. 2 MB) y no guarda nada:
 
 ```json
 {
-  "success": true,
-  "message": "Estimate calculated",
-  "data": {
-    "weight_grams": "250.00",
-    "print_time_hours": "12.50",
-    "material_cost": "6.25",
-    "energy_cost": "0.00",
-    "labor_cost": "187.50",
-    "total_price": "506.31"
-  }
+  "plates": [
+    {
+      "plate": 1,
+      "object_names": ["Charola_250mm"],
+      "colors": ["#FFFFFF"],
+      "pieces": 1,
+      "grams_total": "115.20",
+      "hours_total": "3.850",
+      "grams_per_piece": "115.20",
+      "hours_per_piece": "3.850"
+    }
+  ]
 }
+```
+
+`colors`: filamentos con gramos usados en la placa; con 2 o más la pieza sale a color y
+normalmente no hace falta pintarla. Un `.3mf` sin laminar responde 400 con instrucciones.
+
+---
+
+# Admin Users — alta, baja y reactivación
+
+```http
+POST   /api/v1/admin/users/                     {"first_name", "phone", "last_name"?, "email"?, "role"?}
+DELETE /api/v1/admin/users/{id}/                baja lógica (is_deleted + is_active=False)
+POST   /api/v1/admin/users/bulk-delete/         {"user_ids": ["uuid", ...]}
+PUT    /api/v1/admin/users/{id}/reactivate/
+```
+
+El teléfono se normaliza a `+52` + 10 dígitos. Si el teléfono pertenece a un usuario dado
+de baja, `POST` lo reactiva con los datos nuevos (conserva su historial). Un admin no
+puede darse de baja a sí mismo.
+
+---
+
+# Otros endpoints admin
+
+```http
+POST           /api/v1/admin/orders/{id}/shipping-address/        crea la dirección a nombre del cliente y la asigna
+GET            /api/v1/admin/orders/{id}/payments/other-pending/  otros pedidos del mismo cliente con pago pendiente
+GET/POST       /api/v1/admin/labor-task-types/                    (?active_only=true)
+GET/PUT/DELETE /api/v1/admin/labor-task-types/{id}/
+GET            /api/v1/admin/reports/profitability/               rentabilidad por impresora (cotizaciones aceptadas)
+GET/POST       /api/v1/admin/faq/
+GET/PUT/DELETE /api/v1/admin/faq/{id}/
+PATCH          /api/v1/admin/discounts/{id}/active/               {"is_active": false}  (reversible)
+POST           /api/v1/admin/discounts/bulk-delete/               {"discount_ids": ["uuid", ...]}
+GET            /api/v1/admin/discounts/{id}/redemptions/
 ```
 
 ---

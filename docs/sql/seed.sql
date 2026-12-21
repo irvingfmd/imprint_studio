@@ -1,6 +1,6 @@
 ```sql
 -- ============================================================
--- Imprint Studio
+-- Tonko
 -- seed.sql
 -- PostgreSQL 16+
 -- Versión: 1.0
@@ -99,7 +99,7 @@ INSERT INTO payment_instructions (
 )
 VALUES (
     'BBVA',
-    'Imprint Studio',
+    'Tonko',
     NULL,
     NULL,
     NULL,

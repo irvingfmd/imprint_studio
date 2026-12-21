@@ -1,6 +1,6 @@
 # Business Rules
 
-## Imprint Studio
+## Tonko
 
 Versión: 1.1
 
@@ -10,7 +10,7 @@ Estado: Aprobado para implementación
 
 # Propósito
 
-Este documento define las reglas de negocio oficiales de Imprint Studio.
+Este documento define las reglas de negocio oficiales de Tonko.
 
 Todas las funcionalidades del sistema, API, base de datos, automatizaciones y futuras integraciones deben respetar las reglas establecidas en este documento.
 
@@ -20,7 +20,7 @@ En caso de conflicto entre documentos, las reglas definidas aquí tienen priorid
 
 # Objetivo del Negocio
 
-Imprint Studio ofrece servicios de impresión 3D personalizada bajo demanda.
+Tonko ofrece servicios de impresión 3D personalizada bajo demanda.
 
 Los clientes pueden solicitar piezas mediante referencias visuales o archivos 3D listos para impresión.
 
@@ -234,6 +234,38 @@ Tiempo estimado:
 ```text
 24 a 48 horas hábiles
 ```
+
+---
+
+# Secado por nivel de acabado
+
+Decisión del dueño (2026-11-19). Se suma al tiempo de la prioridad:
+
+* Nivel 3 (Premium: lijado + primer): +1 día hábil
+* Nivel 4 (Pintado: pintura + barniz, 24–48 h de secado): +2 días hábiles
+
+# Trabajos largos: tiempo de impresión e imprevistos
+
+Decisión del dueño (2026-12-21). El rango de la prioridad es el **mínimo**; si el trabajo es
+largo, manda la impresión:
+
+* Días de impresión = horas de impresión × (1 + % de fallas) ÷ 12 horas por día hábil
+  (redondeado hacia arriba). El % de fallas cubre las reimpresiones.
+* Imprevistos (luz, internet, falla de la impresora): +1 día hábil, y +1 más por cada 3 días
+  de impresión.
+* Rango = (mayor entre el mínimo de la prioridad y los días de impresión,
+  mayor entre el máximo de la prioridad y días de impresión + imprevistos), más el secado.
+
+Las 12 horas por día salen del historial de impresión real (2 oct – 20 dic 2026): el día
+laboral más representativo sumó ~13.6 h (una placa larga en la mañana y varias de la tarde a la
+medianoche). Los días de 14–16 h fueron placas nocturnas muy largas y no se usan para prometer.
+
+Ejemplo: 54 h con 20 % de fallas → 64.8 h ÷ 12 = 6 días + 3 de imprevistos → 6 a 9 días hábiles.
+
+Ejemplo: 80 h con 20 % de fallas → 96 h ÷ 12 = 8 días + 3 de imprevistos → 8 a 11 días hábiles.
+
+El tiempo cuenta desde que se confirma el anticipo (o el pago completo). En ese momento
+se guarda la fecha estimada del pedido usando el extremo alto del rango, en días hábiles.
 
 ---
 

@@ -1,6 +1,6 @@
 # Initial Configuration
 
-## Imprint Studio
+## Tonko
 
 Versión: 1.0
 
@@ -79,7 +79,7 @@ Deben sustituirse antes de producción.
 ```text
 Banco: BBVA
 
-Titular: Imprint Studio
+Titular: Tonko
 
 Cuenta: PENDIENTE
 
@@ -235,6 +235,6 @@ Antes de abrir el sistema:
 
 # Objetivo
 
-Permitir que una instalación nueva de Imprint Studio quede operativa en menos de 30 minutos.
+Permitir que una instalación nueva de Tonko quede operativa en menos de 30 minutos.
 
 Fin del documento.

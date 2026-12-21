@@ -1,4 +1,4 @@
-# Imprint Studio
+# Tonko
 
 ## Sistema de Gestión para Impresión 3D Personalizada
 
@@ -6,9 +6,9 @@
 
 # Descripción General
 
-Imprint Studio es una plataforma web diseñada para administrar solicitudes de impresión 3D personalizadas, cotizaciones, producción, pagos, entregas y seguimiento de pedidos.
+Tonko es una plataforma web diseñada para administrar solicitudes de impresión 3D personalizadas, cotizaciones, producción, pagos, entregas y seguimiento de pedidos.
 
-El sistema está orientado inicialmente a la operación de Imprint Studio en Tuxtla Gutiérrez, Chiapas, pero su arquitectura permite escalar a múltiples operadores o sucursales en el futuro.
+El sistema está orientado inicialmente a la operación de Tonko en Tuxtla Gutiérrez, Chiapas, pero su arquitectura permite escalar a múltiples operadores o sucursales en el futuro.
 
 ---
 

@@ -1,6 +1,6 @@
 # Cost Calculator
 
-## Imprint Studio
+## Tonko
 
 Versión: 2.1
 
@@ -10,7 +10,7 @@ Estado: Aprobado para implementación
 
 # Propósito
 
-Este documento define la calculadora oficial de costos de Imprint Studio.
+Este documento define la calculadora oficial de costos de Tonko.
 
 La calculadora se utiliza para generar cotizaciones basadas en datos reales de impresión 3D, configuración operativa del negocio y reglas financieras definidas por el administrador.
 
@@ -426,8 +426,22 @@ solo pierden la referencia a la categoría (`task_type = null`).
 post_processing_cost = (
     weight_grams
     * post_processing_cost_per_gram
+    * finish_consumable_factor[finish_level]
 )
 ```
+
+Nivel de acabado (`finish_level`, 0–4, decisión del dueño 2026-11-18). Solo cobra
+consumibles; el tiempo de aplicarlos va en mano de obra (la UI precarga los minutos
+típicos en la categoría "Post-procesado"). Sin `finish_level`, el booleano
+`include_post_processing` equivale a nivel 2 (true) o 0 (false).
+
+| Nivel | Incluye | Factor consumibles | Merma extra | Minutos sugeridos |
+|---|---|---|---|---|
+| 0 Crudo | Retirar de la cama | 0 | 0% | 2 |
+| 1 Básico | Soportes, brim, hilos, rebabas | 0 | 0% | 10 |
+| 2 Estándar | Básico + lijado ligero | 1 | 0% | 30 |
+| 3 Premium | Lijado completo + primer | 2 | 10% | 120 (+ secado) |
+| 4 Pintado | Premium + pintura + barniz | 3 | 10% | 240 (+ 24–48 h de secado) |
 
 ---
 
@@ -447,6 +461,12 @@ risk_cost = (
     + energy_cost
 ) * (
     failure_percentage / Decimal("100")
+) + (
+    material_cost
+    + energy_cost
+    + post_processing_cost
+) * (
+    finish_waste_percentage[finish_level] / Decimal("100")
 )
 ```
 
@@ -643,10 +663,42 @@ total_price = (
 
 ---
 
+# Rounding Adjustment (redondeo a peso entero)
+
+Decisión explícita del usuario (2026-10-06, reemplaza el precio psicológico
+terminado en `.99` usado del 2026-09-18 al 2026-10-06): con pago mixto
+efectivo/transferencia, los centavos no aportan nada y en efectivo generan
+fricción real (nadie trae monedas de 90 centavos). El total que se cobra
+sube al peso entero siguiente, nunca cobra menos de lo calculado, y el
+salto máximo es de `$0.99`.
+
+```python
+def round_up_to_whole_peso(value: Decimal) -> Decimal:
+    return value.to_integral_value(rounding=ROUND_CEILING).quantize(Decimal("0.01"))
+
+
+rounding_adjustment = round_up_to_whole_peso(total_price) - total_price
+total_price = round_up_to_whole_peso(total_price)
+```
+
+Ejemplo: `total_price = 4114.27` → `rounding_adjustment = 0.73` →
+`total_price final = 4115.00`. Si `total_price` ya es un peso entero,
+`rounding_adjustment = 0.00` y no cambia.
+
+`rounding_adjustment` se guarda como su propia columna (`quotes.rounding_adjustment`)
+y aparece como línea propia en el desglose (solo si es mayor a `$0.00`) —
+así `Subtotal + Ganancia − Descuento + IVA + Ajuste de precio` siempre
+suma exacto al `TOTAL`, en vez de dejar una diferencia de centavos sin
+explicar. Al aceptar una cotización con descuento (pago completo y/o código),
+el ajuste se recalcula sobre el nuevo total con descuento — el total que
+el cliente termina pagando también queda en peso entero.
+
+---
+
 # Fórmula Completa
 
 ```python
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import Decimal, ROUND_FLOOR, ROUND_HALF_UP
 
 
 def calculate_quote_price(
@@ -788,10 +840,16 @@ def calculate_quote_price(
         * (tax_percentage / Decimal("100"))
     )
 
-    total_price = (
+    total_price = round_money(
         price_before_tax
         + tax_amount
     )
+
+    # El total sube al peso entero siguiente — nunca cobra menos de lo
+    # calculado, máximo +$0.99.
+    rounded_total_price = round_up_to_whole_peso(total_price)
+    rounding_adjustment = rounded_total_price - total_price
+    total_price = rounded_total_price
 
     return {
         "material_cost": round_money(material_cost),
@@ -811,7 +869,8 @@ def calculate_quote_price(
         "profit_amount": round_money(profit_amount),
         "discount_amount": round_money(discount_amount),
         "tax_amount": round_money(tax_amount),
-        "total_price": round_money(total_price),
+        "rounding_adjustment": rounding_adjustment,
+        "total_price": total_price,
         "profit_margin_percentage_used": effective_margin,
     }
 
@@ -825,6 +884,14 @@ def round_money(value: Decimal) -> Decimal:
         Decimal("0.01"),
         rounding=ROUND_HALF_UP
     )
+
+
+def round_up_to_whole_peso(value: Decimal) -> Decimal:
+    """
+    Redondea hacia arriba al peso entero siguiente.
+    """
+
+    return value.to_integral_value(rounding=ROUND_CEILING).quantize(Decimal("0.01"))
 ```
 
 ---
@@ -903,6 +970,8 @@ profit_amount
 discount_amount
 
 tax_amount
+
+rounding_adjustment
 
 total_price
 ```
@@ -1042,7 +1111,8 @@ solo para esta cotización — ver "Override de Margen por Cotización".
   "profit_amount": 100.73,
   "discount_amount": 0.00,
   "tax_amount": 69.84,
-  "total_price": 506.31
+  "rounding_adjustment": 0.69,
+  "total_price": 507.00
 }
 ```
 
@@ -1151,7 +1221,9 @@ profit_amount = 100.73
 
 discount_amount = 0.00
 
-total_price = 436.48
+rounding_adjustment = 0.52
+
+total_price = 437.00
 ```
 
 ---
@@ -1173,7 +1245,9 @@ full_payment_discount_percentage = 5.00
 ```text
 discount_amount = 21.82
 
-total_price = 414.66
+rounding_adjustment = 0.34
+
+total_price = 415.00
 ```
 
 ---
@@ -1317,7 +1391,7 @@ La IA no podrá cambiar configuración financiera.
 
 # Objetivo
 
-Garantizar que toda cotización de Imprint Studio sea:
+Garantizar que toda cotización de Tonko sea:
 
 * Reproducible.
 * Auditable.

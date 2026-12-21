@@ -1,6 +1,6 @@
 # Django Setup — Configuración Obligatoria Pre-Migración
 
-## Imprint Studio
+## Tonko
 
 Versión: 1.0
 
@@ -162,7 +162,7 @@ CORS_ALLOW_CREDENTIALS = True
 DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.postgresql",
-        "NAME": os.environ.get("DB_NAME", "imprint_studio"),
+        "NAME": os.environ.get("DB_NAME", "tonko"),
         "USER": os.environ.get("DB_USER", "postgres"),
         "PASSWORD": os.environ.get("DB_PASSWORD", ""),
         "HOST": os.environ.get("DB_HOST", "localhost"),
@@ -447,7 +447,7 @@ class Command(BaseCommand):
 
         PaymentInstructions.objects.create(
             bank_name="BBVA",
-            account_holder="Imprint Studio",
+            account_holder="Tonko",
             account_number=None,
             clabe=None,
             card_number=None,

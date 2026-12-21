@@ -1,5 +1,5 @@
 -- ============================================================
--- Imprint Studio
+-- Tonko
 -- schema.sql
 -- PostgreSQL 16+
 -- Versión: 2.0
@@ -375,6 +375,7 @@ CREATE TABLE quotes (
     subtotal DECIMAL(10,2) NOT NULL,
     profit_amount DECIMAL(10,2) NOT NULL,
     discount_amount DECIMAL(10,2) NOT NULL DEFAULT 0,
+    rounding_adjustment DECIMAL(10,2) NOT NULL DEFAULT 0,
     total_price DECIMAL(10,2) NOT NULL,
 
     quote_status VARCHAR(20) NOT NULL DEFAULT 'PENDING',

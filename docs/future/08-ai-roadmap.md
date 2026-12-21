@@ -1,6 +1,6 @@
 # AI Roadmap
 
-## Imprint Studio
+## Tonko
 
 Versión: 2.0
 
@@ -10,7 +10,7 @@ Estado: Planeación Estratégica
 
 # Propósito
 
-Este documento define la estrategia oficial para incorporar Inteligencia Artificial en Imprint Studio.
+Este documento define la estrategia oficial para incorporar Inteligencia Artificial en Tonko.
 
 La IA no forma parte del MVP.
 
@@ -895,7 +895,7 @@ No por tendencia.
 
 # Visión Final
 
-Imprint Studio debe evolucionar hacia una plataforma donde:
+Tonko debe evolucionar hacia una plataforma donde:
 
 * La automatización maneja procesos.
 * La IA asiste decisiones.

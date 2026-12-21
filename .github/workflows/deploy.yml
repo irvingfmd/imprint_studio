@@ -36,7 +36,7 @@ jobs:
           username: ${{ secrets.VPS_USER }}
           key: ${{ secrets.VPS_SSH_KEY }}
           script: |
-            cd /opt/imprint-studio
+            cd /opt/tonko
 
             # Pull cambios
             git pull origin main
@@ -49,7 +49,7 @@ jobs:
             python manage.py collectstatic --noinput
 
             # Reiniciar gunicorn
-            sudo systemctl restart imprint-studio
+            sudo systemctl restart tonko
 
             echo "Backend deployed successfully"
 
@@ -61,7 +61,7 @@ jobs:
           username: ${{ secrets.VPS_USER }}
           key: ${{ secrets.VPS_SSH_KEY }}
           source: "frontend/dist/*"
-          target: "/var/www/imprint-studio/"
+          target: "/var/www/tonko/"
           strip_components: 2
 
       - name: Reload nginx

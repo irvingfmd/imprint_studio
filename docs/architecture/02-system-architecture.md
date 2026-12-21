@@ -1,6 +1,6 @@
 # System Architecture
 
-## Imprint Studio
+## Tonko
 
 Versión: 1.1
 
@@ -10,7 +10,7 @@ Estado: Aprobado para implementación
 
 # Propósito
 
-Este documento define la arquitectura oficial del sistema Imprint Studio.
+Este documento define la arquitectura oficial del sistema Tonko.
 
 Establece:
 
@@ -850,4 +850,4 @@ Servicios desacoplados
 
 # Objetivo Arquitectónico
 
-Construir una plataforma modular, mantenible y escalable que permita gestionar completamente la operación de Imprint Studio mediante reglas de negocio claras, automatización controlada y una arquitectura preparada para evolucionar sin requerir rediseños importantes.
+Construir una plataforma modular, mantenible y escalable que permita gestionar completamente la operación de Tonko mediante reglas de negocio claras, automatización controlada y una arquitectura preparada para evolucionar sin requerir rediseños importantes.

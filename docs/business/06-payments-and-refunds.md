@@ -1,6 +1,6 @@
 # Payments and Refunds
 
-## Imprint Studio
+## Tonko
 
 Versión: 2.0
 
@@ -35,7 +35,7 @@ Este documento es la fuente oficial para implementar:
 
 # Filosofía del Sistema
 
-Imprint Studio trabaja bajo un modelo de fabricación bajo pedido.
+Tonko trabaja bajo un modelo de fabricación bajo pedido.
 
 Cada impresión es producida específicamente para un cliente.
 
@@ -975,7 +975,7 @@ La IA nunca podrá:
 
 # Objetivo
 
-Garantizar que todos los movimientos financieros de Imprint Studio sean:
+Garantizar que todos los movimientos financieros de Tonko sean:
 
 * Auditables.
 * Seguros.

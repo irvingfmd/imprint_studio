@@ -1,6 +1,6 @@
 # Database Design
 
-## Imprint Studio
+## Tonko
 
 Versión: 4.0
 
@@ -10,7 +10,7 @@ Estado: Aprobado para implementación
 
 # Propósito
 
-Este documento define el diseño oficial de base de datos para Imprint Studio.
+Este documento define el diseño oficial de base de datos para Tonko.
 
 Este documento es la fuente de verdad para:
 
@@ -1135,6 +1135,7 @@ Los datos deben provenir del laminado realizado en Bambu Studio.
 | profit_amount        | DECIMAL(10,2) | No       |
 | discount_amount      | DECIMAL(10,2) | No       |
 | tax_amount           | DECIMAL(10,2) | No       |
+| rounding_adjustment  | DECIMAL(10,2) | No       |
 | total_price          | DECIMAL(10,2) | No       |
 | quote_status         | VARCHAR(20)   | No       |
 | accepted_at          | TIMESTAMP     | Sí       |
@@ -1167,6 +1168,10 @@ Un pedido puede tener múltiples cotizaciones históricas.
 Solo una cotización puede estar activa al mismo tiempo.
 
 Todos los montos monetarios usan `DECIMAL(10,2)`. Nunca `float`.
+
+`rounding_adjustment` es cuánto se sumó al total exacto calculado para
+que `total_price` quede en un peso entero (ver
+`docs/business/05-cost-calculator.md`). Nunca negativo, máximo `$0.99`.
 
 ---
 
@@ -1930,7 +1935,7 @@ Durante el MVP deben permanecer vacíos.
 # Objetivo del Diseño
 
 Proporcionar una estructura de datos robusta, escalable y mantenible
-que permita operar completamente Imprint Studio utilizando reglas de
+que permita operar completamente Tonko utilizando reglas de
 negocio claras, automatización controlada y una arquitectura preparada
 para futuras expansiones sin requerir rediseños significativos.
 

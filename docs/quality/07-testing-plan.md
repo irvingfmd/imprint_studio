@@ -1,6 +1,6 @@
 # Testing Plan
 
-## Imprint Studio
+## Tonko
 
 Versión: 2.0
 
@@ -10,7 +10,7 @@ Estado: Aprobado para implementación
 
 # Propósito
 
-Este documento define el plan oficial de pruebas para Imprint Studio.
+Este documento define el plan oficial de pruebas para Tonko.
 
 Su objetivo es garantizar que el sistema funcione correctamente antes de ser utilizado por clientes reales.
 
@@ -1146,7 +1146,7 @@ El MVP se considera aprobado cuando:
 
 # Objetivo
 
-Garantizar que Imprint Studio pueda operar con clientes reales de forma segura, estable y predecible.
+Garantizar que Tonko pueda operar con clientes reales de forma segura, estable y predecible.
 
 ---
 

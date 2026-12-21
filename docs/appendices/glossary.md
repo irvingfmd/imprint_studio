@@ -1,6 +1,6 @@
 # Glossary
 
-## Imprint Studio
+## Tonko
 
 Versión: 1.0
 
@@ -10,7 +10,7 @@ Estado: Aprobado para implementación
 
 # Propósito
 
-Este documento define la terminología oficial utilizada dentro de Imprint Studio.
+Este documento define la terminología oficial utilizada dentro de Tonko.
 
 Todos los documentos, código, APIs y modelos de datos deben utilizar estas definiciones.
 

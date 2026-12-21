@@ -1,6 +1,6 @@
 # Coding Standards
 
-## Imprint Studio
+## Tonko
 
 Versión: 1.0
 
@@ -10,7 +10,7 @@ Estado: Aprobado para implementación
 
 # Propósito
 
-Este documento define los estándares oficiales de desarrollo para Imprint Studio.
+Este documento define los estándares oficiales de desarrollo para Tonko.
 
 Debe ser respetado por:
 
@@ -845,7 +845,7 @@ Deben respetar:
 
 # Objetivo
 
-Mantener Imprint Studio como un proyecto:
+Mantener Tonko como un proyecto:
 
 * Limpio.
 * Predecible.
