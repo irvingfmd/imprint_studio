@@ -1,97 +1,79 @@
 <template>
-  <div class="min-h-screen bg-cream py-10 px-4">
-    <div class="w-full max-w-2xl mx-auto">
+  <main class="min-h-screen bg-cream py-8 px-4 sm:px-6 lg:px-10">
+    <div class="w-full">
       <div class="text-center mb-6">
-        <h1 class="text-2xl font-bold text-white">Cotización exprés</h1>
+        <h1 class="text-2xl font-bold text-fg">Cotización exprés</h1>
         <p class="text-line text-sm mt-1">Calcula tu precio de venta en vivo, campo por campo — nada viene precargado</p>
       </div>
 
-      <!-- STL opcional: solo para autocompletar peso/tiempo -->
-      <div class="mb-4">
-        <button
-          type="button"
-          class="w-full flex items-center justify-between px-4 py-2.5 rounded-lg border border-line/20 bg-surface text-line text-sm hover:border-line/30 transition-colors"
-          @click="showStl = !showStl"
-        >
-          <span class="inline-flex items-center gap-2"><IconArrowUpTray class="w-4 h-4 text-brand shrink-0" /> ¿Tienes el archivo STL? Súbelo para autocompletar peso y tiempo</span>
-          <IconChevronDown :class="['w-4 h-4 transition-transform', showStl ? 'rotate-180' : '']" />
-        </button>
-        <div
-          v-if="showStl"
-          :class="[
-            'mt-2 border-2 border-dashed rounded-xl p-6 text-center transition-colors cursor-pointer',
-            dragging ? 'border-brand bg-brand/10' : 'border-line/20 hover:border-line/30',
-          ]"
-          @click="fileInput?.click()"
-          @dragover.prevent="dragging = true"
-          @dragleave.prevent="dragging = false"
-          @drop.prevent="handleDrop"
-        >
-          <input type="file" accept=".stl" class="hidden" ref="fileInput" @change="handleFileSelected" />
-          <div v-if="stlLoading" class="space-y-2">
-            <div class="inline-block w-6 h-6 border-2 border-brand border-t-transparent rounded-full animate-spin" />
-            <p class="text-line text-sm">Analizando archivo...</p>
-          </div>
-          <div v-else>
-            <IconArrowUpTray class="w-6 h-6 text-line/50 mx-auto mb-2" />
-            <p class="text-line text-sm">Arrastra tu archivo STL aquí o haz clic para seleccionarlo</p>
-            <p class="text-line/70 text-xs mt-1">Máximo 8 MB · Solo formato STL binario</p>
-          </div>
-        </div>
-        <p v-if="stlError" class="mt-2 text-xs text-red-400">{{ stlError }}</p>
-        <p v-if="stlAppliedNote" class="mt-2 text-xs text-green-400">{{ stlAppliedNote }}</p>
-      </div>
-
-      <div class="space-y-4">
+      <!-- Costos a la izquierda (dos columnas en pantallas anchas), precio final fijo a la derecha -->
+      <div class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_420px]">
+      <div class="grid gap-4 xl:grid-cols-2">
         <!-- Costos de material -->
         <Card :icon="IconPackage" title="Costos de material" subtitle="Filamento utilizado" :value="materialCost">
-          <div class="grid grid-cols-3 gap-3 mb-3">
+          <div class="grid grid-cols-1 sm:grid-cols-3 xl:grid-cols-2 gap-3 mb-3">
             <div>
-              <label class="block text-xs text-line mb-1">Tipo de material</label>
-              <select v-model="materialType" :class="inputCls">
+              <label for="publicquote-tipo-de-material" class="block text-xs text-line mb-1">Tipo de material</label>
+              <select id="publicquote-tipo-de-material" aria-label="Tipo de material" v-model="materialType" :class="inputCls">
                 <option value="">Selecciona</option>
                 <option v-for="m in materialTypes" :key="m.value" :value="m.value">{{ m.label }}</option>
               </select>
             </div>
             <div>
-              <label class="block text-xs text-line mb-1">Gramos</label>
-              <input v-model="weightGrams" type="number" placeholder="0" :class="inputCls" />
+              <label for="publicquote-gramos" class="block text-xs text-line mb-1">Gramos</label>
+              <input id="publicquote-gramos" v-model="weightGrams" type="number" placeholder="0" :class="inputCls" />
             </div>
             <div class="grid grid-cols-2 gap-2">
               <div>
-                <label class="block text-xs text-line mb-1">$/carrete</label>
-                <input v-model="spoolPrice" type="number" placeholder="0" :class="inputCls" />
+                <label for="publicquote-carrete" class="block text-xs text-line mb-1">$/carrete</label>
+                <input id="publicquote-carrete" v-model="spoolPrice" type="number" placeholder="0" :class="inputCls" />
               </div>
               <div>
-                <label class="block text-xs text-line mb-1">g/carrete</label>
-                <input v-model="spoolGrams" type="number" placeholder="1000" :class="inputCls" />
+                <label for="publicquote-g-carrete" class="block text-xs text-line mb-1">g/carrete</label>
+                <input id="publicquote-g-carrete" v-model="spoolGrams" type="number" placeholder="1000" :class="inputCls" />
               </div>
             </div>
           </div>
-          <label class="flex items-center gap-2 cursor-pointer w-fit">
-            <input type="checkbox" v-model="multicolor" class="rounded border-line/30 bg-ink text-brand" />
-            <span class="text-sm text-line">Impresión multicolor</span>
-          </label>
+          <div class="flex flex-wrap items-end gap-4">
+            <label class="flex items-center gap-2 cursor-pointer w-fit">
+              <input type="checkbox" v-model="multicolor" class="rounded border-line/30 bg-ink text-brand" />
+              <span class="text-sm text-line">Impresión multicolor</span>
+            </label>
+            <div class="w-44">
+              <label for="waste-percent" class="block text-xs text-line mb-1">Desperdicio y fallas (%)</label>
+              <input id="waste-percent" v-model="wastePercent" type="number" min="0" placeholder="0" :class="inputCls" />
+            </div>
+          </div>
+          <p class="text-xs text-line/70 mt-2">Cubre impresiones fallidas: se suma sobre material, electricidad y depreciación.</p>
         </Card>
 
-        <!-- Costo de diseño -->
-        <Card :icon="IconPencil" title="Costo de diseño" subtitle="Diseño propio o comprado" :value="designCost">
-          <label class="flex items-center gap-2 cursor-pointer w-fit mb-3">
-            <input type="checkbox" v-model="chargeDesign" class="rounded border-line/30 bg-ink text-brand" />
-            <span class="text-sm text-line">Cobrar por diseño</span>
-          </label>
-          <div v-if="chargeDesign" class="w-40">
-            <label class="block text-xs text-line mb-1">Costo de diseño (MXN)</label>
-            <input v-model="designCostInput" type="number" placeholder="0" :class="inputCls" />
+        <!-- Envío y empaque -->
+        <Card :icon="IconTruck" title="Envío y empaque" subtitle="Caja y costo de envío" :value="shippingCardTotal">
+          <div class="grid grid-cols-2 gap-3 mb-3">
+            <div>
+              <label for="publicquote-costo-de-caja-o-empaque" class="block text-xs text-line mb-1">Costo de caja o empaque</label>
+              <input id="publicquote-costo-de-caja-o-empaque" v-model="packagingCost" type="number" placeholder="0" :class="inputCls" />
+            </div>
+            <div>
+              <label for="publicquote-costo-de-envio" class="block text-xs text-line mb-1">Costo de envío</label>
+              <input id="publicquote-costo-de-envio" v-model="shippingCostInput" type="number" placeholder="0" :class="inputCls" />
+            </div>
           </div>
+          <label for="publicquote-quien-paga-el-envio" class="block text-xs text-line mb-1">¿Quién paga el envío?</label>
+          <select id="publicquote-quien-paga-el-envio" aria-label="¿Quién paga el envío?" v-model="whoPaysShipping" :class="inputCls">
+            <option value="none">Sin envío / entrega en persona</option>
+            <option value="business">Yo lo pago (incluido en el precio)</option>
+            <option value="customer">El cliente lo paga aparte</option>
+          </select>
+          <p v-if="whoPaysShipping === 'none'" class="text-xs text-brand mt-2">No hay costo de envío (entrega en persona o el cliente recoge)</p>
         </Card>
 
         <!-- Mano de obra -->
         <Card :icon="IconClock" title="Mano de obra" subtitle="Tiempo de trabajo manual" :value="laborTotalCost">
           <div class="grid grid-cols-2 gap-3 mb-3">
             <div>
-              <label class="block text-xs text-line mb-1">Tarifa por hora</label>
-              <input v-model="laborHourlyRate" type="number" placeholder="0" :class="inputCls" />
+              <label for="publicquote-tarifa-por-hora" class="block text-xs text-line mb-1">Tarifa por hora</label>
+              <input id="publicquote-tarifa-por-hora" v-model="laborHourlyRate" type="number" placeholder="0" :class="inputCls" />
             </div>
             <div>
               <label class="block text-xs text-line mb-1">Unidad</label>
@@ -102,7 +84,7 @@
             </div>
           </div>
 
-          <div v-if="laborTaskTypes.length > 0" class="grid grid-cols-3 gap-2 mb-2">
+          <div v-if="laborTaskTypes.length > 0" class="grid grid-cols-2 sm:grid-cols-3 gap-2 mb-2">
             <div v-for="t in laborTaskTypes" :key="t.id">
               <label class="block text-[10px] text-line/70 mb-1">{{ t.name }} ({{ laborUnit }})</label>
               <input v-model="laborMinutes[t.id]" type="number" placeholder="0" :class="inputCls" />
@@ -113,12 +95,12 @@
 
           <div class="border border-dashed border-brand/40 rounded-lg p-3">
             <p class="text-xs text-brand mb-2 inline-flex items-center gap-1"><IconUsers class="w-3.5 h-3.5" /> Agregar trabajador extra</p>
-            <div v-for="(w, i) in extraWorkers" :key="i" class="grid grid-cols-4 gap-2 mb-2 items-center">
+            <div v-for="(w, i) in extraWorkers" :key="i" class="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-2 items-center">
               <input v-model="w.name" placeholder="Nombre" class="col-span-2" :class="inputCls" />
               <input v-model="w.hourly_rate" type="number" placeholder="$/hr" :class="inputCls" />
               <div class="flex gap-1">
                 <input v-model="w.minutes" type="number" :placeholder="laborUnit" :class="inputCls" />
-                <button type="button" class="text-red-400 hover:text-red-300 text-xs px-1" aria-label="Quitar trabajador" @click="extraWorkers.splice(i, 1)"><IconXMark class="w-3.5 h-3.5" /></button>
+                <button type="button" class="text-danger hover:text-danger/80 text-xs px-1" aria-label="Quitar trabajador" @click="extraWorkers.splice(i, 1)"><IconXMark class="w-3.5 h-3.5" /></button>
               </div>
             </div>
             <button type="button" class="w-full py-2 rounded-lg bg-line/10 text-line text-xs font-medium hover:bg-line/20 transition-colors" @click="extraWorkers.push({ name: '', hourly_rate: laborHourlyRate, minutes: '' })">+ Agregar trabajador</button>
@@ -129,7 +111,7 @@
 
         <!-- Electricidad -->
         <Card :icon="IconBolt" title="Electricidad" subtitle="Consumo energético" :value="energyCost">
-          <div class="grid grid-cols-3 gap-3 mb-3">
+          <div class="grid grid-cols-1 sm:grid-cols-3 xl:grid-cols-2 gap-3 mb-3">
             <div>
               <label class="block text-xs text-line mb-1">Tiempo de impresión</label>
               <div class="grid grid-cols-3 gap-1.5">
@@ -137,45 +119,71 @@
                 <input v-model="printHrs" type="number" placeholder="0" :class="inputCls" />
                 <input v-model="printMins" type="number" placeholder="0" :class="inputCls" />
               </div>
-              <div class="grid grid-cols-3 gap-1.5 text-[10px] text-line/60 text-center mt-0.5">
+              <div class="grid grid-cols-3 gap-1.5 text-[10px] text-line/70 text-center mt-0.5">
                 <span>días</span><span>horas</span><span>min</span>
               </div>
             </div>
             <div>
-              <label class="block text-xs text-line mb-1">Tarifa de electricidad ($/kWh)</label>
-              <input v-model="electricityRate" type="number" placeholder="0" :class="inputCls" />
+              <label for="publicquote-tarifa-de-electricidad-kwh" class="block text-xs text-line mb-1">Tarifa de electricidad ($/kWh)</label>
+              <input id="publicquote-tarifa-de-electricidad-kwh" v-model="electricityRate" type="number" placeholder="0" :class="inputCls" />
             </div>
             <div>
-              <label class="block text-xs text-line mb-1">Potencia de la impresora (W)</label>
-              <input v-model="printerPowerWatts" type="number" placeholder="0" :class="inputCls" />
+              <label for="publicquote-potencia-de-la-impresora-w" class="block text-xs text-line mb-1">Potencia de la impresora (W)</label>
+              <input id="publicquote-potencia-de-la-impresora-w" v-model="printerPowerWatts" type="number" placeholder="0" :class="inputCls" />
             </div>
           </div>
 
           <div class="flex items-end gap-2 mb-2">
             <div class="flex-1">
-              <label class="block text-xs text-line mb-1">Código postal (opcional)</label>
-              <input v-model="postalCode" placeholder="29000" maxlength="5" :class="inputCls" />
+              <label for="publicquote-codigo-postal-opcional" class="block text-xs text-line mb-1">Código postal (opcional)</label>
+              <input id="publicquote-codigo-postal-opcional" v-model="postalCode" placeholder="29000" maxlength="5" :class="inputCls" />
             </div>
             <button type="button" :disabled="cfeLoading" class="px-3 py-2 rounded-lg bg-line/10 text-line text-sm hover:bg-line/20 transition-colors disabled:opacity-50" @click="handleCfeLookup">
               {{ cfeLoading ? 'Buscando...' : 'Buscar tarifa' }}
             </button>
           </div>
-          <p v-if="cfeError" class="text-xs text-red-400 mb-1">{{ cfeError }}</p>
-          <p v-if="cfeResult" class="text-xs text-green-400 mb-1">Zona detectada: {{ cfeResult.zone_description }} · Tarifa ${{ cfeResult.rate_kwh }}/kWh</p>
+          <p v-if="cfeError" class="text-xs text-danger mb-1">{{ cfeError }}</p>
+          <p v-if="cfeResult" class="text-xs text-success mb-1">Zona detectada: {{ cfeResult.zone_description }} · Tarifa ${{ cfeResult.rate_kwh }}/kWh</p>
 
           <p class="text-xs text-line/70">Consumo de energía: {{ energyKwh.toFixed(3) }} kWh</p>
+        </Card>
+
+        <!-- Costo de diseño -->
+        <Card :icon="IconPencil" title="Costo de diseño" subtitle="Diseño propio o comprado" :value="designCost">
+          <label class="flex items-center gap-2 cursor-pointer w-fit mb-3">
+            <input type="checkbox" v-model="chargeDesign" class="rounded border-line/30 bg-ink text-brand" />
+            <span class="text-sm text-line">Cobrar por diseño</span>
+          </label>
+          <div v-if="chargeDesign" class="w-40">
+            <label for="publicquote-costo-de-diseno-mxn" class="block text-xs text-line mb-1">Costo de diseño (MXN)</label>
+            <input id="publicquote-costo-de-diseno-mxn" v-model="designCostInput" type="number" placeholder="0" :class="inputCls" />
+          </div>
+        </Card>
+
+        <!-- Otros costos -->
+        <Card :icon="IconPlus" title="Otros costos" subtitle="Tornillos, insertos, extras" :value="otherCostsTotal">
+          <div v-for="(c, i) in otherCosts" :key="i" class="flex items-center gap-2 mb-2">
+            <span class="flex-1 text-sm text-line">{{ c.name }}</span>
+            <span class="text-sm text-fg">{{ formatMXN(Number(c.amount) || 0) }}</span>
+            <button type="button" class="text-danger hover:text-danger/80 text-xs px-1" aria-label="Quitar costo" @click="otherCosts.splice(i, 1)"><IconXMark class="w-3.5 h-3.5" /></button>
+          </div>
+          <div class="flex gap-2">
+            <div class="flex-1"><input v-model="newOtherCostName" placeholder="Nombre del costo" :class="inputCls" /></div>
+            <div class="w-28"><input v-model="newOtherCostAmount" type="number" placeholder="0.00" :class="inputCls" /></div>
+            <button type="button" class="px-3 py-2 rounded-lg bg-brand text-accent-ink text-sm font-medium hover:bg-brand/90 transition-colors" @click="addOtherCost">+ Agregar</button>
+          </div>
         </Card>
 
         <!-- Depreciación de impresora -->
         <Card :icon="IconTrendingDown" title="Depreciación de impresora" subtitle="Desgaste del equipo" :value="depreciationCost">
           <div class="grid grid-cols-2 gap-3 mb-2">
             <div>
-              <label class="block text-xs text-line mb-1">Costo de la impresora</label>
-              <input v-model="printerCost" type="number" placeholder="0" :class="inputCls" />
+              <label for="publicquote-costo-de-la-impresora" class="block text-xs text-line mb-1">Costo de la impresora</label>
+              <input id="publicquote-costo-de-la-impresora" v-model="printerCost" type="number" placeholder="0" :class="inputCls" />
             </div>
             <div>
-              <label class="block text-xs text-line mb-1">Vida útil estimada (hrs)</label>
-              <input v-model="printerLifetimeHours" type="number" placeholder="0" :class="inputCls" />
+              <label for="publicquote-vida-util-estimada-hrs" class="block text-xs text-line mb-1">Vida útil estimada (hrs)</label>
+              <input id="publicquote-vida-util-estimada-hrs" v-model="printerLifetimeHours" type="number" placeholder="0" :class="inputCls" />
             </div>
           </div>
           <p class="text-xs text-line/70">Costo por hora: {{ formatMXN(depreciationCostPerHour) }}/hr</p>
@@ -185,85 +193,74 @@
         <Card :icon="IconHome" title="Alquiler y gastos fijos" subtitle="Costos operativos mensuales" :value="fixedCostPerPiece">
           <div class="grid grid-cols-2 gap-3 mb-2">
             <div>
-              <label class="block text-xs text-line mb-1">Gastos mensuales</label>
-              <input v-model="monthlyFixedCosts" type="number" placeholder="0" :class="inputCls" />
+              <label for="publicquote-gastos-mensuales" class="block text-xs text-line mb-1">Gastos mensuales</label>
+              <input id="publicquote-gastos-mensuales" v-model="monthlyFixedCosts" type="number" placeholder="0" :class="inputCls" />
             </div>
             <div>
-              <label class="block text-xs text-line mb-1">Piezas por mes</label>
-              <input v-model="piecesPerMonth" type="number" placeholder="0" :class="inputCls" />
+              <label for="publicquote-piezas-por-mes" class="block text-xs text-line mb-1">Piezas por mes</label>
+              <input id="publicquote-piezas-por-mes" v-model="piecesPerMonth" type="number" placeholder="0" :class="inputCls" />
             </div>
           </div>
           <p class="text-xs text-line/70">Gasto mensual total: {{ formatMXN(Number(monthlyFixedCosts) || 0) }}</p>
         </Card>
 
-        <!-- Envío y empaque -->
-        <Card :icon="IconTruck" title="Envío y empaque" subtitle="Caja y costo de envío" :value="shippingCardTotal">
-          <div class="grid grid-cols-2 gap-3 mb-3">
-            <div>
-              <label class="block text-xs text-line mb-1">Costo de caja o empaque</label>
-              <input v-model="packagingCost" type="number" placeholder="0" :class="inputCls" />
-            </div>
-            <div>
-              <label class="block text-xs text-line mb-1">Costo de envío</label>
-              <input v-model="shippingCostInput" type="number" placeholder="0" :class="inputCls" />
-            </div>
-          </div>
-          <label class="block text-xs text-line mb-1">¿Quién paga el envío?</label>
-          <select v-model="whoPaysShipping" :class="inputCls">
-            <option value="none">Sin envío / entrega en persona</option>
-            <option value="business">Yo lo pago (incluido en el precio)</option>
-            <option value="customer">El cliente lo paga aparte</option>
-          </select>
-          <p v-if="whoPaysShipping === 'none'" class="text-xs text-brand mt-2">No hay costo de envío (entrega en persona o el cliente recoge)</p>
-        </Card>
-
-        <!-- Otros costos -->
-        <Card :icon="IconPlus" title="Otros costos" subtitle="Tornillos, insertos, extras" :value="otherCostsTotal">
-          <div v-for="(c, i) in otherCosts" :key="i" class="flex items-center gap-2 mb-2">
-            <span class="flex-1 text-sm text-line">{{ c.name }}</span>
-            <span class="text-sm text-white">{{ formatMXN(Number(c.amount) || 0) }}</span>
-            <button type="button" class="text-red-400 hover:text-red-300 text-xs px-1" aria-label="Quitar costo" @click="otherCosts.splice(i, 1)"><IconXMark class="w-3.5 h-3.5" /></button>
-          </div>
-          <div class="flex gap-2">
-            <div class="flex-1"><input v-model="newOtherCostName" placeholder="Nombre del costo" :class="inputCls" /></div>
-            <div class="w-28"><input v-model="newOtherCostAmount" type="number" placeholder="0.00" :class="inputCls" /></div>
-            <button type="button" class="px-3 py-2 rounded-lg bg-brand text-accent-ink text-sm font-medium hover:bg-brand/90 transition-colors" @click="addOtherCost">+ Agregar</button>
-          </div>
-        </Card>
-
         <!-- Impuestos y plataforma -->
-        <Card :icon="IconDocumentText" title="Impuestos y plataforma" subtitle="Configuración de venta">
+        <Card class="xl:col-span-2" :icon="IconDocumentText" title="Impuestos y plataforma" subtitle="Configuración de venta">
           <div class="grid grid-cols-2 gap-3">
             <div>
-              <label class="block text-xs text-line mb-1">Impuesto de venta (%)</label>
-              <input v-model="taxPercentage" type="number" placeholder="0" :class="inputCls" />
+              <label for="publicquote-impuesto-de-venta" class="block text-xs text-line mb-1">Impuesto de venta (%)</label>
+              <input id="publicquote-impuesto-de-venta" v-model="taxPercentage" type="number" placeholder="0" :class="inputCls" />
             </div>
             <div>
-              <label class="block text-xs text-line mb-1">Plataforma de venta</label>
-              <select v-model="platform" :class="inputCls">
+              <label for="publicquote-plataforma-de-venta" class="block text-xs text-line mb-1">Plataforma de venta</label>
+              <select id="publicquote-plataforma-de-venta" aria-label="Plataforma de venta" v-model="platform" :class="inputCls">
                 <option v-for="p in platforms" :key="p.value" :value="p.value">{{ p.label }}</option>
               </select>
             </div>
           </div>
           <div v-if="platform === 'OTHER'" class="w-40 mt-2">
-            <label class="block text-xs text-line mb-1">Comisión (%)</label>
-            <input v-model="customPlatformCommission" type="number" placeholder="0" :class="inputCls" />
+            <label for="publicquote-comision" class="block text-xs text-line mb-1">Comisión (%)</label>
+            <input id="publicquote-comision" v-model="customPlatformCommission" type="number" placeholder="0" :class="inputCls" />
           </div>
         </Card>
+      </div>
 
+      <aside aria-label="Precio final" class="flex flex-col gap-4">
         <!-- Precio final -->
-        <div class="bg-surface border border-brand/30 rounded-2xl p-6">
+        <div class="flex-1 flex flex-col bg-surface border border-brand/30 rounded-2xl p-6">
           <div class="flex items-center gap-3 mb-4">
             <div class="w-9 h-9 rounded-lg bg-brand/15 flex items-center justify-center text-brand shrink-0"><IconCurrencyDollar class="w-5 h-5" /></div>
-            <h2 class="text-white font-semibold">Precio final</h2>
+            <h2 class="text-fg font-semibold">Precio final</h2>
           </div>
 
           <div class="mb-4">
-            <div class="flex justify-between text-sm mb-1">
-              <span class="text-line">Margen de ganancia</span>
-              <span class="text-brand font-semibold">{{ marginPercentage }}%</span>
+            <p class="text-sm text-line mb-2">Un precio por pieza para cada tipo de cliente — toca uno para usarlo en el total y el PDF</p>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div
+                v-for="t in tierPrices"
+                :key="t.index"
+                class="rounded-xl p-3 border transition-colors"
+                :class="selectedTier === t.index ? 'border-brand bg-brand/10' : 'border-line/20 bg-ink hover:border-line/40'"
+              >
+                <!-- El botón ya no envuelve el campo de margen (antes: control interactivo anidado) -->
+                <button type="button" class="w-full text-left cursor-pointer" :aria-pressed="selectedTier === t.index" @click="selectedTier = t.index">
+                <p class="text-xs text-line mb-1">{{ t.name }}</p>
+                <p class="text-fg font-bold text-xl">{{ formatMXN(t.totalPerPiece) }}</p>
+                <p class="text-[10px] text-line/70 mb-1">por pieza · gano {{ formatMXN(t.profitPerPiece) }}</p>
+                <p class="text-[10px] mb-2" :class="t.index === 0 ? 'text-line/70' : 'text-warning'">
+                  {{ t.index === 0 ? 'Precio de referencia' : `${formatMXN(Math.abs(t.diffVsRef))} ${t.diffVsRef < 0 ? 'menos' : 'más'} que ${tiers[0].name.toLowerCase()} (${Math.abs(t.diffPct).toFixed(0)}%)` }}
+                </p>
+                </button>
+                <label class="block text-[10px] text-line/70 mb-0.5" :for="`margin-${t.index}`">Margen (%)</label>
+                <input
+                  :id="`margin-${t.index}`"
+                  v-model.number="tiers[t.index].margin"
+                  type="number"
+                  min="0"
+                  class="w-full rounded-lg bg-surface border border-line/30 px-2 py-1 text-sm text-fg"
+                />
+              </div>
             </div>
-            <input v-model.number="marginPercentage" type="range" min="0" max="300" step="5" class="w-full accent-brand" />
           </div>
 
           <div class="space-y-1.5 text-sm mb-3">
@@ -272,6 +269,7 @@
             <div v-if="laborTotalCost > 0" class="flex justify-between text-line"><span>Mano de obra</span><span>{{ formatMXN(laborTotalCost) }}</span></div>
             <div v-if="energyCost > 0" class="flex justify-between text-line"><span>Electricidad</span><span>{{ formatMXN(energyCost) }}</span></div>
             <div v-if="depreciationCost > 0" class="flex justify-between text-line"><span>Depreciación</span><span>{{ formatMXN(depreciationCost) }}</span></div>
+            <div v-if="wasteCost > 0" class="flex justify-between text-line"><span>Desperdicio y fallas</span><span>{{ formatMXN(wasteCost) }}</span></div>
             <div v-if="fixedCostPerPiece > 0" class="flex justify-between text-line"><span>Alquiler y gastos</span><span>{{ formatMXN(fixedCostPerPiece) }}</span></div>
             <div v-if="shippingCardTotal > 0" class="flex justify-between text-line"><span>Empaque y envío</span><span>{{ formatMXN(shippingCardTotal) }}</span></div>
             <div v-if="otherCostsTotal > 0" class="flex justify-between text-line"><span>Otros costos</span><span>{{ formatMXN(otherCostsTotal) }}</span></div>
@@ -285,22 +283,22 @@
           <div class="flex items-center justify-between mb-4">
             <span class="text-sm text-line">Cantidad de piezas</span>
             <div class="flex items-center gap-3">
-              <button type="button" class="w-7 h-7 rounded-lg bg-line/10 text-white hover:bg-line/20" @click="quantity = Math.max(1, quantity - 1)">−</button>
-              <span class="text-white font-semibold w-6 text-center">{{ quantity }}</span>
-              <button type="button" class="w-7 h-7 rounded-lg bg-line/10 text-white hover:bg-line/20" @click="quantity += 1">+</button>
+              <button type="button" class="w-7 h-7 rounded-lg bg-line/10 text-fg hover:bg-line/20" @click="quantity = Math.max(1, quantity - 1)">−</button>
+              <span class="text-fg font-semibold w-6 text-center">{{ quantity }}</span>
+              <button type="button" class="w-7 h-7 rounded-lg bg-line/10 text-fg hover:bg-line/20" @click="quantity += 1">+</button>
             </div>
           </div>
 
-          <div class="grid grid-cols-2 gap-3 mb-3">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-3">
             <div class="bg-ink rounded-xl p-3 border border-line/20">
               <p class="text-xs text-line/70 mb-1">Total que paga el cliente</p>
-              <p class="text-green-400 font-bold text-xl">{{ formatMXN(clientTotalBatch) }}</p>
-              <p class="text-[10px] text-line/60 mt-0.5">IVA incluido</p>
+              <p class="text-success font-bold text-xl">{{ formatMXN(clientTotalBatch) }}</p>
+              <p class="text-[10px] text-line/70 mt-0.5">IVA incluido</p>
             </div>
             <div class="bg-ink rounded-xl p-3 border border-line/20">
               <p class="text-xs text-line/70 mb-1">Total que gano yo</p>
-              <p class="text-green-400 font-bold text-xl">{{ formatMXN(profitBatch) }}</p>
-              <p class="text-[10px] text-line/60 mt-0.5">Por pieza vendida{{ quantity > 1 ? ` × ${quantity}` : '' }}</p>
+              <p class="text-success font-bold text-xl">{{ formatMXN(profitBatch) }}</p>
+              <p class="text-[10px] text-line/70 mt-0.5">Por pieza vendida{{ quantity > 1 ? ` × ${quantity}` : '' }}</p>
             </div>
           </div>
 
@@ -311,21 +309,25 @@
           </div>
 
           <div class="rounded-lg border border-line/20 bg-ink px-4 py-3 text-xs text-line mb-4">
-            <span class="font-medium text-white">Envío:</span>
+            <span class="font-medium text-fg">Envío:</span>
             {{ whoPaysShipping === 'none' ? 'Sin envío (entrega en persona)' : whoPaysShipping === 'customer' ? 'El cliente lo paga aparte' : 'Incluido en el precio' }}
           </div>
 
-          <CostDonut :segments="donutSegments" />
+          <CostDonut v-if="subtotal > 0" :segments="donutSegments" class="mt-5 flex-1 flex flex-col justify-center" />
+          <div v-else class="flex-1 flex flex-col items-center justify-center text-center gap-3 py-10">
+            <span class="w-12 h-12 rounded-full bg-brand/10 text-brand flex items-center justify-center"><IconCurrencyDollar class="w-6 h-6" /></span>
+            <p class="text-sm text-line/70 max-w-60">Llena tus costos a la izquierda y aquí verás cómo se reparte tu precio.</p>
+          </div>
 
-          <div class="mt-4 space-y-3">
+          <div class="mt-auto pt-5 space-y-3">
             <div>
-              <label class="block text-xs text-line mb-1">Nombre del proyecto (opcional, para el PDF)</label>
-              <input v-model="projectName" placeholder="Ej: Figura Dragón para Juan" :class="inputCls" />
+              <label for="publicquote-nombre-del-proyecto-opcional-p" class="block text-xs text-line mb-1">Nombre del proyecto (opcional, para el PDF)</label>
+              <input id="publicquote-nombre-del-proyecto-opcional-p" v-model="projectName" placeholder="Ej: Figura Dragón para Juan" :class="inputCls" />
             </div>
             <button type="button" :disabled="pdfLoading" class="w-full px-4 py-3 rounded-lg bg-brand text-accent-ink text-sm font-medium hover:bg-brand/90 transition-colors disabled:opacity-50 inline-flex items-center justify-center gap-2" @click="downloadPdf">
               <IconArrowDownTray class="w-4 h-4" /> {{ pdfLoading ? 'Generando PDF...' : 'Descargar cotización PDF' }}
             </button>
-            <p v-if="pdfError" class="text-xs text-red-400">{{ pdfError }}</p>
+            <p v-if="pdfError" class="text-xs text-danger">{{ pdfError }}</p>
           </div>
         </div>
 
@@ -333,20 +335,21 @@
           Este es un estimado que tú mismo capturas — el precio final depende de los valores reales que ingreses arriba.
         </div>
 
-        <RouterLink
-          to="/register"
-          class="block w-full px-4 py-3 rounded-lg bg-surface border border-line/20 text-line text-sm font-medium hover:bg-line/10 transition-colors text-center"
-        >Crear cuenta para pedir</RouterLink>
+        <p class="text-center text-xs text-line/70">
+          <RouterLink to="/policies" class="hover:text-line">Políticas y restricciones</RouterLink>
+        </p>
+      </aside>
       </div>
     </div>
-  </div>
+  </main>
 </template>
 
 <script setup lang="ts">
 import { ref, computed, onMounted, h, defineComponent } from 'vue'
 import { RouterLink } from 'vue-router'
+import CostDonut from '@/components/ui/CostDonut.vue'
 import api from '@/services/api'
-import { formatMXN } from '@/utils/formatters'
+import { formatMXN, fileBaseName, quotePdfFilename } from '@/utils/formatters'
 import {
   IconPackage,
   IconPencil,
@@ -360,12 +363,10 @@ import {
   IconCurrencyDollar,
   IconUsers,
   IconXMark,
-  IconArrowUpTray,
   IconArrowDownTray,
-  IconChevronDown,
 } from '@/components/ui/icons'
 
-const inputCls = 'w-full rounded-lg bg-ink border border-line/20 text-white placeholder-line/50 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand'
+const inputCls = 'w-full rounded-lg bg-ink border border-line/20 text-fg placeholder-line/50 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand'
 
 // Tarjeta reutilizada para cada bloque de costo — ícono + título + subtítulo + valor en vivo a la derecha.
 const Card = defineComponent({
@@ -379,11 +380,11 @@ const Card = defineComponent({
               h(props.icon as any, { class: 'w-5 h-5' }),
             ]),
             h('div', [
-              h('p', { class: 'text-white font-medium text-sm' }, props.title),
+              h('p', { class: 'text-fg font-medium text-sm' }, props.title),
               h('p', { class: 'text-line/70 text-xs' }, props.subtitle),
             ]),
           ]),
-          props.value != null ? h('span', { class: 'text-green-400 font-semibold' }, formatMXN(props.value)) : null,
+          props.value != null ? h('span', { class: 'text-success font-semibold' }, formatMXN(props.value)) : null,
         ]),
         h('div', slots.default ? slots.default() : []),
       ])
@@ -391,56 +392,6 @@ const Card = defineComponent({
 })
 
 // Dona SVG nativa (sin librería) para la distribución de costos.
-const CostDonut = defineComponent({
-  props: { segments: { type: Array as () => { label: string; value: number; color: string }[], required: true } },
-  setup(props) {
-    return () => {
-      const total = props.segments.reduce((s, seg) => s + seg.value, 0)
-      if (total <= 0) return null
-      const r = 40
-      const c = 2 * Math.PI * r
-      let offset = 0
-      const circles = props.segments
-        .filter((seg) => seg.value > 0)
-        .map((seg) => {
-          const frac = seg.value / total
-          const dash = frac * c
-          const el = h('circle', {
-            cx: 50,
-            cy: 50,
-            r,
-            fill: 'none',
-            stroke: seg.color,
-            'stroke-width': 14,
-            'stroke-dasharray': `${dash} ${c - dash}`,
-            'stroke-dashoffset': -offset,
-            transform: 'rotate(-90 50 50)',
-          })
-          offset += dash
-          return el
-        })
-      return h('div', { class: 'mt-4' }, [
-        h('p', { class: 'text-xs text-line/70 mb-2 text-center' }, 'Distribución de costos'),
-        h('div', { class: 'flex items-center gap-4' }, [
-          h('svg', { viewBox: '0 0 100 100', class: 'w-24 h-24 shrink-0' }, circles),
-          h(
-            'div',
-            { class: 'flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-line' },
-            props.segments
-              .filter((seg) => seg.value > 0)
-              .map((seg) =>
-                h('span', { class: 'flex items-center gap-1' }, [
-                  h('span', { class: 'w-2 h-2 rounded-full inline-block', style: { backgroundColor: seg.color } }),
-                  seg.label,
-                ])
-              )
-          ),
-        ]),
-      ])
-    }
-  },
-})
-
 // --- Catálogo público (opcional, la calculadora funciona sin él) ---
 const laborTaskTypes = ref<{ id: string; name: string }[]>([])
 
@@ -448,6 +399,11 @@ onMounted(async () => {
   try {
     const { data } = await api.get('/quotes/labor-task-types/')
     laborTaskTypes.value = data.data.results
+  } catch { /* opcional */ }
+  // Márgenes por tipo de cliente de Configuración; si falla, se quedan los de default.
+  try {
+    const { data } = await api.get('/quotes/client-tiers/')
+    if (data.data.length) tiers.value = data.data.map((t: { name: string; margin: string }) => ({ name: t.name, margin: Number(t.margin) }))
   } catch { /* opcional */ }
 })
 
@@ -469,18 +425,12 @@ const platforms = [
 ]
 
 // --- Nada precargado: todos los campos inician vacíos/desactivados ---
-const showStl = ref(false)
-const fileInput = ref<HTMLInputElement | null>(null)
-const dragging = ref(false)
-const stlLoading = ref(false)
-const stlError = ref('')
-const stlAppliedNote = ref('')
-
 const materialType = ref('')
 const weightGrams = ref('')
 const spoolPrice = ref('')
 const spoolGrams = ref('')
 const multicolor = ref(false)
+const wastePercent = ref('')
 
 const chargeDesign = ref(false)
 const designCostInput = ref('')
@@ -518,7 +468,10 @@ const taxPercentage = ref('')
 const platform = ref('NONE')
 const customPlatformCommission = ref('')
 
-const marginPercentage = ref(0)
+// Un precio por tipo de cliente (Configuración). Los márgenes son un punto de partida editable.
+const tiers = ref<{ name: string; margin: number }[]>([{ name: 'Público', margin: 200 }])
+const selectedTier = ref(0)
+const marginPercentage = computed(() => Number(tiers.value[selectedTier.value]?.margin) || 0)
 const quantity = ref(1)
 const projectName = ref('')
 const pdfLoading = ref(false)
@@ -563,6 +516,11 @@ const depreciationCostPerHour = computed(() => {
 })
 const depreciationCost = computed(() => depreciationCostPerHour.value * (Number(printTimeHours.value) || 0))
 
+// Una impresión fallida pierde filamento, luz y horas de máquina, no solo material.
+const wasteCost = computed(
+  () => (materialCost.value + energyCost.value + depreciationCost.value) * ((Number(wastePercent.value) || 0) / 100)
+)
+
 const fixedCostPerPiece = computed(() => {
   const monthly = Number(monthlyFixedCosts.value) || 0
   const pieces = Number(piecesPerMonth.value) || 0
@@ -590,6 +548,7 @@ const subtotal = computed(
     laborTotalCost.value +
     energyCost.value +
     depreciationCost.value +
+    wasteCost.value +
     fixedCostPerPiece.value +
     shippingCardTotal.value +
     otherCostsTotal.value
@@ -600,16 +559,27 @@ const taxAmount = computed(() => priceBase.value * ((Number(taxPercentage.value)
 const clientTotalPerPiece = computed(() => priceBase.value + taxAmount.value)
 const platformCommissionAmount = computed(() => clientTotalPerPiece.value * (platformCommissionPercent.value / 100))
 const profitPerPiece = computed(() => marginAmount.value - platformCommissionAmount.value)
+const tierPrices = computed(() => {
+  const rows = tiers.value.map(({ name, margin: pct }, index) => {
+    const margin = subtotal.value * ((Number(pct) || 0) / 100)
+    const base = subtotal.value + margin + passthroughShipping.value
+    const total = base * (1 + (Number(taxPercentage.value) || 0) / 100)
+    return { index, name, totalPerPiece: total, profitPerPiece: margin - total * (platformCommissionPercent.value / 100) }
+  })
+  // Diferencia de cada precio contra el primero (el de referencia).
+  const base = rows[0]?.totalPerPiece ?? 0
+  return rows.map((r) => ({ ...r, diffVsRef: r.totalPerPiece - base, diffPct: base > 0 ? ((r.totalPerPiece - base) / base) * 100 : 0 }))
+})
 const clientTotalBatch = computed(() => clientTotalPerPiece.value * quantity.value)
 const profitBatch = computed(() => profitPerPiece.value * quantity.value)
 
 const donutSegments = computed(() => [
-  { label: 'Material', value: materialCost.value, color: '#F25912' },
-  { label: 'Mano de obra', value: laborTotalCost.value, color: '#5C3E94' },
+  { label: 'Material', value: materialCost.value, color: '#FF6F61' },
+  { label: 'Mano de obra', value: laborTotalCost.value, color: '#2B4EFF' },
   { label: 'Electricidad', value: energyCost.value, color: '#D0D0D0' },
-  { label: 'Depreciación', value: depreciationCost.value, color: '#8B5CF6' },
-  { label: 'Empaque y envío', value: shippingCardTotal.value, color: '#F2A912' },
-  { label: 'Otros', value: designCost.value + fixedCostPerPiece.value + otherCostsTotal.value, color: '#4ADE80' },
+  { label: 'Depreciación', value: depreciationCost.value, color: '#C9C6D9' },
+  { label: 'Empaque y envío', value: shippingCardTotal.value, color: '#D4F34A' },
+  { label: 'Otros', value: designCost.value + wasteCost.value + fixedCostPerPiece.value + otherCostsTotal.value, color: '#4ADE80' },
 ])
 
 function addOtherCost() {
@@ -638,46 +608,6 @@ async function handleCfeLookup() {
   }
 }
 
-function handleDrop(e: DragEvent) {
-  dragging.value = false
-  const file = e.dataTransfer?.files[0]
-  if (file) uploadStl(file)
-}
-function handleFileSelected(e: Event) {
-  const file = (e.target as HTMLInputElement).files?.[0]
-  if (file) uploadStl(file)
-  if (fileInput.value) fileInput.value.value = ''
-}
-async function uploadStl(file: File) {
-  stlError.value = ''
-  stlAppliedNote.value = ''
-  if (!file.name.toLowerCase().endsWith('.stl')) {
-    stlError.value = 'Solo se aceptan archivos STL.'
-    return
-  }
-  if (file.size > 8 * 1024 * 1024) {
-    stlError.value = 'El archivo no puede superar los 8 MB.'
-    return
-  }
-  stlLoading.value = true
-  try {
-    const formData = new FormData()
-    formData.append('file', file)
-    const { data } = await api.post('/quotes/estimate/', formData, {
-      headers: { 'Content-Type': 'multipart/form-data' },
-    })
-    weightGrams.value = data.data.weight_grams
-    const totalHours = Number(data.data.print_time_hours) || 0
-    printDays.value = String(Math.floor(totalHours / 24))
-    printHrs.value = String(Math.floor(totalHours % 24))
-    printMins.value = String(Math.round((totalHours % 1) * 60))
-    stlAppliedNote.value = `Peso y tiempo autocompletados: ${data.data.weight_grams}g, ${data.data.print_time_hours}h`
-  } catch (err: any) {
-    stlError.value = err.response?.data?.message ?? 'Error al analizar el archivo.'
-  } finally {
-    stlLoading.value = false
-  }
-}
 
 const shippingNote = computed(() =>
   whoPaysShipping.value === 'none'
@@ -697,6 +627,7 @@ async function downloadPdf() {
       { label: 'Mano de obra', amount: laborTotalCost.value },
       { label: 'Electricidad', amount: energyCost.value },
       { label: 'Depreciación', amount: depreciationCost.value },
+      { label: 'Desperdicio y fallas', amount: wasteCost.value },
       { label: 'Alquiler y gastos', amount: fixedCostPerPiece.value },
       { label: 'Empaque y envío', amount: shippingCardTotal.value },
       { label: 'Otros costos', amount: otherCostsTotal.value },
@@ -727,7 +658,8 @@ async function downloadPdf() {
     const url = URL.createObjectURL(new Blob([response.data], { type: 'application/pdf' }))
     const link = document.createElement('a')
     link.href = url
-    link.download = `cotizacion-${(projectName.value || 'expres').trim().toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'expres'}.pdf`
+    // Sin cliente: "2026-11-20_Llavero-Gato_EST.pdf"
+    link.download = quotePdfFilename(fileBaseName(undefined, '', projectName.value || 'Estimado'), { kind: 'EST' })
     link.click()
     URL.revokeObjectURL(url)
   } catch {

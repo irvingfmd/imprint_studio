@@ -6,35 +6,19 @@ from decimal import Decimal
 
 from rest_framework import serializers
 
-from apps.configuration.models import LaborTaskType, Printer
+from apps.configuration.models import LaborTaskType
+from core.phone import normalize_mx_phone
 
-from .models import Quote, QuoteLaborEntry, QuoteSnapshot
+from .models import Quote
 
 
-class QuoteSnapshotSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = QuoteSnapshot
-        fields = [
-            "material_cost_per_kg",
-            "electricity_rate_kwh",
-            "labor_cost_per_hour",
-            "post_processing_cost_per_gram",
-            "packaging_cost",
-            "failure_percentage",
-            "profit_margin_percentage",
-            "urgent_multiplier",
-            "express_multiplier",
-            "full_payment_discount_percentage",
-            "tax_percentage",
-            "printer_name",
-            "printer_power_watts",
-            "printer_purchase_cost",
-            "printer_estimated_lifetime_hours",
-            "created_at",
-        ]
 
 
 class QuoteSerializer(serializers.ModelSerializer):
+    """Uso interno/admin — incluye rounding_adjustment (redondeo a peso entero,
+    ver _round_up_to_whole_peso en services.py). Nunca exponer al cliente: usar
+    QuoteCustomerSerializer."""
+
     class Meta:
         model = Quote
         fields = [
@@ -42,6 +26,8 @@ class QuoteSerializer(serializers.ModelSerializer):
             "order_id",
             "weight_grams",
             "print_time_hours",
+            "finish_level",
+            "items",
             "material_cost",
             "energy_cost",
             "labor_cost",
@@ -54,6 +40,7 @@ class QuoteSerializer(serializers.ModelSerializer):
             "profit_amount",
             "discount_amount",
             "tax_amount",
+            "rounding_adjustment",
             "total_price",
             "quote_status",
             "accepted_at",
@@ -62,6 +49,19 @@ class QuoteSerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
         ]
+
+
+class QuoteCustomerSerializer(QuoteSerializer):
+    """
+    Igual que QuoteSerializer pero sin rounding_adjustment — el ajuste de
+    redondeo (hacia arriba al peso entero, ver _round_up_to_whole_peso en
+    services.py) es una decisión interna de pricing, nunca se le revela al
+    cliente. El total (total_price) ya lo incluye, solo se oculta la línea
+    que explicaría de dónde salió el centavo/peso de más.
+    """
+
+    class Meta(QuoteSerializer.Meta):
+        fields = [f for f in QuoteSerializer.Meta.fields if f != "rounding_adjustment"]
 
 
 class LaborEntryInputSerializer(serializers.Serializer):
@@ -73,10 +73,16 @@ class LaborEntryInputSerializer(serializers.Serializer):
     minutes = serializers.DecimalField(max_digits=6, decimal_places=2, min_value=Decimal("0"))
 
 
-class QuoteLaborEntrySerializer(serializers.ModelSerializer):
-    class Meta:
-        model = QuoteLaborEntry
-        fields = ["id", "task_type", "worker_name", "hourly_rate", "minutes", "cost", "created_at"]
+
+
+class QuoteItemSerializer(serializers.Serializer):
+    """Una pieza de la cotización (renglón del PDF). grams es opcional y solo sirve para repartir el total."""
+
+    name = serializers.CharField(max_length=120)
+    quantity = serializers.IntegerField(min_value=1, max_value=1000)
+    grams = serializers.DecimalField(
+        max_digits=10, decimal_places=2, min_value=Decimal("0"), required=False, allow_null=True, default=None
+    )
 
 
 class CreateQuoteSerializer(serializers.Serializer):
@@ -90,7 +96,9 @@ class CreateQuoteSerializer(serializers.Serializer):
     )
     printer_id = serializers.UUIDField(required=False, allow_null=True, default=None)
     include_post_processing = serializers.BooleanField(default=True)
+    finish_level = serializers.IntegerField(min_value=0, max_value=4, required=False, allow_null=True, default=None)
     labor_entries = LaborEntryInputSerializer(many=True, required=False, default=list)
+    items = QuoteItemSerializer(many=True, required=False, default=list, max_length=30)
     profit_margin_percentage = serializers.DecimalField(
         max_digits=5,
         decimal_places=2,
@@ -105,51 +113,15 @@ class CreateQuoteSerializer(serializers.Serializer):
 class AcceptQuoteSerializer(serializers.Serializer):
     PAYMENT_OPTIONS = [("DEPOSIT", "Deposit"), ("FULL_PAYMENT", "Full Payment")]
     payment_option = serializers.ChoiceField(choices=PAYMENT_OPTIONS)
+    discount_code = serializers.CharField(required=False, allow_blank=True, allow_null=True, default=None)
 
 
 class RejectQuoteSerializer(serializers.Serializer):
     reason = serializers.CharField(required=False, default="", allow_blank=True)
 
 
-class PublicManualEstimateSerializer(serializers.Serializer):
-    """
-    Estimado público sin archivo STL — para quien ya conoce el peso y el
-    tiempo de impresión de su pieza (o lo consiguió por otro medio) y no
-    tiene el archivo a la mano. A petición explícita del usuario, expone el
-    mismo formulario completo que usa el admin para cotizar (peso, tiempo,
-    impresora, envío, post-procesado, margen de ganancia, mano de obra
-    itemizada) — nada se precarga con valores de BusinessConfig, todo lo
-    llena la persona que cotiza. Como no se guarda nada en BD, no hay riesgo
-    real en exponer estos campos: cada quien solo ve el número que resulta
-    de lo que escribió, nunca el default configurado del negocio. Prioridad
-    siempre NORMAL.
-    """
-
-    weight_grams = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=Decimal("0.01"))
-    print_time_hours = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=Decimal("0.01"))
-    shipping_cost = serializers.DecimalField(
-        max_digits=10, decimal_places=2, min_value=Decimal("0.00"), default=Decimal("0.00")
-    )
-    include_post_processing = serializers.BooleanField(default=False)
-    printer_id = serializers.UUIDField(required=False, allow_null=True, default=None)
-    profit_margin_percentage = serializers.DecimalField(
-        max_digits=5,
-        decimal_places=2,
-        min_value=Decimal("0"),
-        max_value=Decimal("999.99"),
-        required=False,
-        allow_null=True,
-        default=None,
-    )
-    labor_entries = LaborEntryInputSerializer(many=True, required=False, default=list)
 
 
-class PublicPrinterSerializer(serializers.ModelSerializer):
-    """Catálogo de impresoras activas para el selector del cotizador público — sin datos internos."""
-
-    class Meta:
-        model = Printer
-        fields = ["id", "name", "brand", "power_watts"]
 
 
 class PublicLaborTaskTypeSerializer(serializers.ModelSerializer):
@@ -205,6 +177,7 @@ class CalculateSerializer(serializers.Serializer):
     full_payment_selected = serializers.BooleanField(default=False)
     printer_id = serializers.UUIDField(required=False, allow_null=True, default=None)
     include_post_processing = serializers.BooleanField(default=True)
+    finish_level = serializers.IntegerField(min_value=0, max_value=4, required=False, allow_null=True, default=None)
     labor_entries = LaborEntryInputSerializer(many=True, required=False, default=list)
     profit_margin_percentage = serializers.DecimalField(
         max_digits=5,
@@ -215,3 +188,21 @@ class CalculateSerializer(serializers.Serializer):
         allow_null=True,
         default=None,
     )
+
+
+class QuickQuotePdfSerializer(CalculateSerializer):
+    """
+    Mismos campos que CalculateSerializer (misma fórmula oficial) más el
+    nombre y teléfono capturados a mano por el admin para un cliente sin
+    cuenta ni pedido registrado — ver QuoteCalculatorService.calculate().
+    """
+
+    customer_name = serializers.CharField(max_length=150)
+    customer_phone = serializers.CharField(max_length=20)
+    items = QuoteItemSerializer(many=True, required=False, default=list, max_length=30)
+
+    def validate_customer_phone(self, value: str) -> str:
+        try:
+            return normalize_mx_phone(value)
+        except ValueError as e:
+            raise serializers.ValidationError(str(e))

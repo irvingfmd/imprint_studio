@@ -6,7 +6,7 @@ from decimal import Decimal
 
 from rest_framework import serializers
 
-from .models import BusinessConfig, BusinessHours, Holiday, LaborTaskType, PaymentInstructions, Printer
+from .models import BusinessConfig, ClientTier, BusinessHours, Holiday, LaborTaskType, PaymentInstructions, Printer
 
 
 class BusinessConfigSerializer(serializers.ModelSerializer):
@@ -28,7 +28,17 @@ class BusinessConfigSerializer(serializers.ModelSerializer):
             "tax_percentage",
             "deposit_deadline_hours",
             "balance_deadline_days",
+            "whatsapp_number",
         ]
+
+    def validate_whatsapp_number(self, value: str) -> str:
+        """Acepta espacios, guiones o +52; guarda solo los 10 dígitos."""
+        digits = "".join(ch for ch in value if ch.isdigit())
+        if len(digits) == 12 and digits.startswith("52"):
+            digits = digits[2:]
+        if digits and len(digits) != 10:
+            raise serializers.ValidationError("Escribe los 10 dígitos del número, por ejemplo 961 693 0101.")
+        return digits
 
 
 class BusinessHoursSerializer(serializers.ModelSerializer):
@@ -143,3 +153,16 @@ class CreateUpdateLaborTaskTypeSerializer(serializers.Serializer):
     name = serializers.CharField(max_length=100)
     display_order = serializers.IntegerField(default=0)
     is_active = serializers.BooleanField(default=True)
+
+
+class ClientTierSerializer(serializers.ModelSerializer):
+    """Tipo de cliente con su margen de ganancia."""
+
+    margin_percentage = serializers.DecimalField(
+        max_digits=5, decimal_places=2, min_value=Decimal("0"), max_value=Decimal("999.99")
+    )
+
+    class Meta:
+        model = ClientTier
+        fields = ["id", "name", "margin_percentage", "display_order", "is_active"]
+        read_only_fields = ["id"]

@@ -88,9 +88,14 @@ class Command(BaseCommand):
             self.stdout.write("holidays: ya existen, omitiendo.")
             return
 
+        # Fechas de descanso obligatorio según el Art. 74 LFT — el 1/feb,
+        # 1/may, 16/sep y 25/dic siempre caen en su fecha fija; el de
+        # Constitución/Juárez/Revolución se recorren al lunes de observancia
+        # (primer lunes de febrero, tercer lunes de marzo y de noviembre),
+        # no a la fecha histórica real del evento que conmemoran.
         festivos = [
             ("2026-01-01", "Año Nuevo"),
-            ("2026-02-05", "Día de la Constitución Mexicana"),
+            ("2026-02-02", "Día de la Constitución Mexicana"),
             ("2026-03-16", "Natalicio de Benito Juárez"),
             ("2026-05-01", "Día del Trabajo"),
             ("2026-09-16", "Día de la Independencia de México"),
@@ -121,7 +126,7 @@ class Command(BaseCommand):
 
         PaymentInstructions.objects.create(
             bank_name="BBVA",
-            account_holder="Imprint Studio",
+            account_holder="Tonko",
             additional_notes=(
                 "Configurar datos bancarios reales antes de producción. "
                 "El cliente debe enviar comprobante después de realizar la transferencia."

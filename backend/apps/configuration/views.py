@@ -10,9 +10,11 @@ from core.permissions import IsAdmin
 from core.responses import created_response, error_response, success_response
 
 from . import selectors, services
+from .models import ClientTier
 from .serializers import (
     BusinessConfigSerializer,
     BusinessHoursSerializer,
+    ClientTierSerializer,
     CreateHolidaySerializer,
     CreateUpdateLaborTaskTypeSerializer,
     CreateUpdatePrinterSerializer,
@@ -26,17 +28,6 @@ from .serializers import (
 # --- Vista pública ---
 
 
-class PublicPaymentInstructionsView(APIView):
-    """Instrucciones de pago para clientes autenticados."""
-
-    permission_classes = [IsAuthenticated]
-
-    def get(self, request):
-        instructions = selectors.get_active_payment_instructions()
-        if not instructions:
-            return error_response("Payment instructions not found", status_code=status.HTTP_404_NOT_FOUND)
-        serializer = PaymentInstructionsSerializer(instructions)
-        return success_response(data=serializer.data, message="Payment instructions retrieved")
 
 
 # --- Vistas administrativas ---
@@ -313,3 +304,43 @@ class ElectricityRateLookupView(APIView):
             )
 
         return success_response(data=result, message="Tarifa CFE consultada")
+
+
+class AdminClientTierListCreateView(APIView):
+    """Lista y crea tipos de cliente. Solo admin."""
+
+    permission_classes = [IsAuthenticated, IsAdmin]
+
+    def get(self, request):
+        tiers = ClientTier.objects.all()
+        return success_response(data=ClientTierSerializer(tiers, many=True).data, message="Client tiers retrieved")
+
+    def post(self, request):
+        serializer = ClientTierSerializer(data=request.data)
+        if not serializer.is_valid():
+            return error_response("Validation error", errors=serializer.errors, status_code=status.HTTP_400_BAD_REQUEST)
+        serializer.save()
+        return created_response(data=serializer.data, message="Client tier created")
+
+
+class AdminClientTierDetailView(APIView):
+    """Edita o elimina un tipo de cliente. Solo admin."""
+
+    permission_classes = [IsAuthenticated, IsAdmin]
+
+    def put(self, request, tier_id):
+        tier = ClientTier.objects.filter(id=tier_id).first()
+        if not tier:
+            return error_response("Tipo de cliente no encontrado.", status_code=status.HTTP_404_NOT_FOUND)
+        serializer = ClientTierSerializer(tier, data=request.data, partial=True)
+        if not serializer.is_valid():
+            return error_response("Validation error", errors=serializer.errors, status_code=status.HTTP_400_BAD_REQUEST)
+        serializer.save()
+        return success_response(data=serializer.data, message="Client tier updated")
+
+    def delete(self, request, tier_id):
+        # Borrado real: las cotizaciones guardan el margen, no el tipo, así que no se pierde historial.
+        deleted, _ = ClientTier.objects.filter(id=tier_id).delete()
+        if not deleted:
+            return error_response("Tipo de cliente no encontrado.", status_code=status.HTTP_404_NOT_FOUND)
+        return success_response(data={}, message="Client tier deleted")

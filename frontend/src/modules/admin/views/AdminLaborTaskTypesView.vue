@@ -1,8 +1,8 @@
 <template>
-  <div class="p-6 max-w-3xl">
+  <div class="p-4 sm:p-6 w-full">
     <div class="flex items-center justify-between mb-6">
       <div>
-        <h1 class="text-xl font-semibold text-white">Categorías de mano de obra</h1>
+        <h1 class="text-xl font-semibold text-fg">Categorías de mano de obra</h1>
         <p class="text-line text-sm mt-0.5">Tareas manuales que se capturan al cotizar (post-procesado, empaque, etc.)</p>
       </div>
       <AppButton size="sm" @click="openCreate">+ Nueva categoría</AppButton>
@@ -21,21 +21,21 @@
         <div
           v-for="t in taskTypes"
           :key="t.id"
-          class="flex items-center gap-4 bg-surface rounded-xl px-4 py-3 border border-line/20"
+          class="flex flex-wrap items-center gap-x-4 gap-y-2 bg-surface rounded-xl px-4 py-3 border border-line/20"
         >
-          <div class="flex-1 min-w-0">
-            <p class="text-sm font-medium text-white truncate">{{ t.name }}</p>
+          <div class="flex-1 min-w-[12rem]">
+            <p class="text-sm font-medium text-fg">{{ t.name }}</p>
             <p class="text-xs text-line/70 mt-0.5">Orden: {{ t.display_order }}</p>
           </div>
           <span
-            :class="t.is_active ? 'text-green-300 bg-green-900/40 border-green-800' : 'text-line bg-line/10 border-line/20'"
+            :class="t.is_active ? 'text-green-700 bg-green-100 border-green-300' : 'text-line bg-line/10 border-line/20'"
             class="text-xs px-2 py-0.5 rounded-full border shrink-0"
           >
             {{ t.is_active ? 'Activa' : 'Inactiva' }}
           </span>
           <div class="flex gap-1.5 shrink-0">
             <button class="px-2 py-1 rounded text-xs bg-line/10 text-line hover:bg-line/20 transition-colors" @click="openEdit(t)">Editar</button>
-            <button class="text-xs text-red-400 hover:text-red-300 px-2 py-1" @click="confirmDelete(t)">Eliminar</button>
+            <button class="text-xs text-danger hover:text-danger/80 px-2 py-1" @click="confirmDelete(t)">Eliminar</button>
           </div>
         </div>
       </div>
@@ -51,11 +51,11 @@
       aria-modal="true"
       @keydown.esc="showForm = false"
     >
-      <div class="bg-surface rounded-2xl border border-line/20 p-6 w-full max-w-sm">
-        <h3 class="text-lg font-semibold text-white mb-4">{{ editingId ? 'Editar' : 'Nueva' }} categoría</h3>
+      <div class="bg-surface rounded-2xl border border-line/20 p-6 w-full max-w-sm max-h-[90vh] overflow-y-auto">
+        <h2 class="text-lg font-semibold text-fg mb-4">{{ editingId ? 'Editar' : 'Nueva' }} categoría</h2>
         <div class="space-y-3">
-          <AppInput v-model="form.name" label="Nombre" placeholder="Ej: Post-procesado" :error="formErrors.name" />
-          <AppInput v-model="form.display_order" label="Orden" type="number" placeholder="0" />
+          <AppInput v-model="form.name" label="Nombre" placeholder="Ej: Post-procesado" tooltip="El tipo de trabajo manual (Post-procesado, Empaque, Pintura…). Al cotizar aparece un campo de minutos para cada uno." :error="formErrors.name" />
+          <AppInput v-model="form.display_order" label="Orden" tooltip="En qué posición aparece al cotizar: el número más bajo sale primero." type="number" placeholder="0" />
           <label class="flex items-center gap-2 text-sm text-line cursor-pointer">
             <input v-model="form.is_active" type="checkbox" class="rounded" />
             Activa
@@ -78,10 +78,10 @@
       aria-modal="true"
       @keydown.esc="deletingTaskType = null"
     >
-      <div class="bg-surface rounded-2xl border border-line/20 p-6 w-full max-w-sm">
-        <h3 class="text-lg font-semibold text-white mb-2">Eliminar categoría</h3>
+      <div class="bg-surface rounded-2xl border border-line/20 p-6 w-full max-w-sm max-h-[90vh] overflow-y-auto">
+        <h2 class="text-lg font-semibold text-fg mb-2">Eliminar categoría</h2>
         <p class="text-sm text-line mb-4">
-          ¿Eliminar <strong class="text-white">{{ deletingTaskType.name }}</strong>?
+          ¿Eliminar <strong class="text-fg">{{ deletingTaskType.name }}</strong>?
           Las cotizaciones que ya usaron esta categoría conservan su historial.
         </p>
         <div class="flex gap-2">
@@ -157,6 +157,7 @@ function validate(): boolean {
 }
 
 async function handleSave() {
+  if (saving.value) return
   if (!validate()) return
   saving.value = true
   errorMessage.value = ''

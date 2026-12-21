@@ -1,4 +1,4 @@
-// Tipos compartidos de la aplicación Imprint Studio
+// Tipos compartidos de la aplicación Tonko
 
 export interface User {
   id: string
@@ -61,6 +61,17 @@ export interface Order extends OrderSummary {
   shipping_address?: ShippingAddress
   shipment?: Shipment | null
   active_quote?: Quote | null
+  customer_first_name?: string
+  customer_last_name?: string
+  customer_phone?: string
+  estimated_delivery_date?: string | null
+}
+
+/** Pieza de una cotización (renglón del PDF). grams es opcional, solo reparte el total. */
+export interface QuoteItem {
+  name: string
+  quantity: number
+  grams?: string | null
 }
 
 export interface Quote {
@@ -68,6 +79,10 @@ export interface Quote {
   order_id: string
   weight_grams: string
   print_time_hours: string
+  finish_level?: number
+  items?: QuoteItem[]
+  /** Número de cotización del pedido (1 = la primera); solo en el detalle admin. */
+  version?: number
   material_cost: string
   energy_cost: string
   labor_cost: string
@@ -80,6 +95,7 @@ export interface Quote {
   profit_amount: string
   discount_amount: string
   tax_amount: string
+  rounding_adjustment: string
   total_price: string
   quote_status: 'PENDING' | 'ACCEPTED' | 'REJECTED' | 'EXPIRED'
   expires_at?: string | null
@@ -89,6 +105,8 @@ export interface Quote {
 }
 
 export interface QuoteCalculation {
+  delivery_days_min?: number
+  delivery_days_max?: number
   material_cost: string
   energy_cost: string
   labor_cost: string
@@ -101,6 +119,7 @@ export interface QuoteCalculation {
   profit_amount: string
   discount_amount: string
   tax_amount: string
+  rounding_adjustment: string
   total_price: string
 }
 
@@ -232,6 +251,7 @@ export interface BusinessConfig {
   tax_percentage: string
   deposit_deadline_hours: number | string
   balance_deadline_days: number | string
+  whatsapp_number: string
 }
 
 export interface PaymentInstructions {
@@ -257,6 +277,7 @@ export interface DashboardMetrics {
   cancellation_rate: number
   request_type_counts: { request_type: string; count: number }[]
   priority_counts: { priority: string; count: number }[]
+  materials_out_of_stock: { id: string; name: string; material_type: string }[]
 }
 
 export interface ApiResponse<T> {
@@ -279,5 +300,6 @@ export interface AdminUser {
   last_name: string
   role: 'CUSTOMER' | 'ADMIN'
   is_active: boolean
+  is_deleted: boolean
   created_at: string
 }

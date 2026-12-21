@@ -3,10 +3,12 @@ Servicios para la app configuration.
 Toda la lógica de actualización de configuración vive aquí.
 """
 
+from decimal import Decimal
+
 from django.db import transaction
 
 from . import selectors
-from .models import BusinessConfig, BusinessHours, Holiday, LaborTaskType, PaymentInstructions, Printer
+from .models import BusinessConfig, ClientTier, BusinessHours, Holiday, LaborTaskType, PaymentInstructions, Printer
 
 
 class ConfigurationService:
@@ -119,3 +121,19 @@ class ConfigurationService:
         if not task_type:
             raise ValueError("Categoría de mano de obra no encontrada.")
         task_type.delete()
+
+
+def tier_margins(config: BusinessConfig | None) -> list[dict]:
+    """
+    Tipos de cliente activos con su margen — la única fuente para cotizar,
+    catálogo y calculadora pública. Sin tipos capturados, un solo "Público"
+    con el margen default de Configuración.
+    """
+    tiers = [
+        {"id": str(t.id), "name": t.name, "margin": t.margin_percentage}
+        for t in ClientTier.objects.filter(is_active=True)
+    ]
+    if tiers:
+        return tiers
+    default = config.profit_margin_percentage if config else Decimal("200")
+    return [{"id": None, "name": "Público", "margin": default}]

@@ -33,4 +33,8 @@ urlpatterns = [
         views.AdminLaborTaskTypeDetailView.as_view(),
         name="admin-labor-task-type-detail",
     ),
+    # GET/POST /api/v1/admin/client-tiers/
+    path("client-tiers/", views.AdminClientTierListCreateView.as_view(), name="admin-client-tiers"),
+    # PUT/DELETE /api/v1/admin/client-tiers/{tier_id}/
+    path("client-tiers/<uuid:tier_id>/", views.AdminClientTierDetailView.as_view(), name="admin-client-tier-detail"),
 ]

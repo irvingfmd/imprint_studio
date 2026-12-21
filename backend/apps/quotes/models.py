@@ -58,6 +58,13 @@ class Quote(models.Model):
     weight_grams = models.DecimalField(max_digits=10, decimal_places=2)
     print_time_hours = models.DecimalField(max_digits=10, decimal_places=2)
 
+    # Piezas que cubre la cotización, solo para el desglose del PDF (el precio se
+    # calcula con el peso y tiempo totales): [{name, quantity, grams|None}].
+    items = models.JSONField(default=list, blank=True)
+
+    # Nivel de acabado 0–4 (ver FINISH_LEVELS en services.py)
+    finish_level = models.PositiveSmallIntegerField(default=0)
+
     # Desglose de costos
     material_cost = models.DecimalField(max_digits=10, decimal_places=2)
     energy_cost = models.DecimalField(max_digits=10, decimal_places=2)
@@ -81,6 +88,10 @@ class Quote(models.Model):
         default=0,
     )
     tax_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    # Cuánto se sumó al total exacto para redondear al peso entero
+    # siguiente (ver _round_up_to_whole_peso en services.py). Nunca
+    # negativo, máximo $0.99.
+    rounding_adjustment = models.DecimalField(max_digits=10, decimal_places=2, default=0)
     total_price = models.DecimalField(max_digits=10, decimal_places=2)
 
     quote_status = models.CharField(

@@ -2,12 +2,11 @@
 Vistas para la app quotes.
 """
 
-import os
 from decimal import Decimal
 
-from django.core.exceptions import ObjectDoesNotExist
 from django.http import HttpResponse
 from rest_framework import status
+from rest_framework.parsers import MultiPartParser
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.views import APIView
 
@@ -24,49 +23,15 @@ from .serializers import (
     CreateQuoteSerializer,
     PublicEstimatePdfSerializer,
     PublicLaborTaskTypeSerializer,
-    PublicManualEstimateSerializer,
-    PublicPrinterSerializer,
-    QuoteSerializer,
-    QuoteSnapshotSerializer,
+    QuickQuotePdfSerializer,
     RejectQuoteSerializer,
 )
 
 # --- Vistas para clientes ---
 
 
-class QuoteDetailView(APIView):
-    """Detalle de una cotización. Solo el propietario del pedido o admin."""
-
-    permission_classes = [IsAuthenticated]
-
-    def get(self, request, quote_id):
-        quote = selectors.get_quote_by_id(str(quote_id))
-        if not quote:
-            return error_response("Quote not found", status_code=status.HTTP_404_NOT_FOUND)
-        if not is_owner_or_admin(request, quote):
-            return error_response("Permission denied", status_code=status.HTTP_403_FORBIDDEN)
-        serializer = QuoteSerializer(quote)
-        return success_response(data=serializer.data, message="Quote retrieved")
 
 
-class OrderQuoteListView(APIView):
-    """Lista las cotizaciones de un pedido."""
-
-    permission_classes = [IsAuthenticated]
-
-    def get(self, request, order_id):
-        order = get_order_by_id(str(order_id))
-        if not order:
-            return error_response("Order not found", status_code=status.HTTP_404_NOT_FOUND)
-        if not is_owner_or_admin(request, order):
-            return error_response("Permission denied", status_code=status.HTTP_403_FORBIDDEN)
-
-        quotes = selectors.get_quotes_for_order(str(order_id))
-        serializer = QuoteSerializer(quotes, many=True)
-        return success_response(
-            data={"count": quotes.count(), "results": serializer.data},
-            message="Quotes retrieved",
-        )
 
 
 class AcceptQuoteView(APIView):
@@ -90,6 +55,7 @@ class AcceptQuoteView(APIView):
                 quote=quote,
                 payment_option=serializer.validated_data["payment_option"],
                 user=request.user,
+                discount_code=serializer.validated_data.get("discount_code") or None,
             )
         except ValueError as e:
             return error_response(str(e), status_code=status.HTTP_400_BAD_REQUEST)
@@ -137,28 +103,17 @@ class QuotePDFView(APIView):
         if not is_owner_or_admin(request, quote):
             return error_response("Permission denied", status_code=status.HTTP_403_FORBIDDEN)
 
-        pdf_bytes = QuotePDFService.generate(quote, viewer_is_admin=request.user.is_admin)
+        # El admin puede pedir explícitamente la copia sin desglose interno
+        # (para reenviarla tal cual al cliente) con ?copy=client.
+        as_client_copy = request.query_params.get("copy") == "client"
+        viewer_is_admin = request.user.is_admin and not as_client_copy
+        pdf_bytes = QuotePDFService.generate(quote, viewer_is_admin=viewer_is_admin)
         short_id = str(quote.id)[:8]
         response = HttpResponse(pdf_bytes, content_type="application/pdf")
         response["Content-Disposition"] = f'attachment; filename="cotizacion-{short_id}.pdf"'
         return response
 
 
-class QuoteSnapshotView(APIView):
-    """Snapshot de configuración usado al generar la cotización. Solo admin."""
-
-    permission_classes = [IsAuthenticated, IsAdmin]
-
-    def get(self, request, quote_id):
-        quote = selectors.get_quote_by_id(str(quote_id))
-        if not quote:
-            return error_response("Quote not found", status_code=status.HTTP_404_NOT_FOUND)
-        try:
-            snapshot = quote.snapshot
-        except ObjectDoesNotExist:
-            return error_response("Snapshot not found", status_code=status.HTTP_404_NOT_FOUND)
-        serializer = QuoteSnapshotSerializer(snapshot)
-        return success_response(data=serializer.data, message="Snapshot retrieved")
 
 
 # --- Vistas administrativas ---
@@ -189,8 +144,10 @@ class AdminCreateQuoteView(APIView):
                 if serializer.validated_data.get("printer_id")
                 else None,
                 include_post_processing=serializer.validated_data.get("include_post_processing", True),
+                finish_level=serializer.validated_data.get("finish_level"),
                 labor_entries=serializer.validated_data.get("labor_entries", []),
                 profit_margin_percentage=serializer.validated_data.get("profit_margin_percentage"),
+                items=serializer.validated_data.get("items", []),
             )
         except ValueError as e:
             return error_response(str(e), status_code=status.HTTP_400_BAD_REQUEST)
@@ -219,130 +176,8 @@ class AdminExpireQuoteView(APIView):
         return success_response(data={}, message="Quote expired")
 
 
-class PublicQuoteEstimateView(APIView):
-    """Estimado público a partir de un STL. No guarda nada en BD."""
-
-    permission_classes = [AllowAny]
-    throttle_classes = [QuoteEstimateThrottle]
-
-    def post(self, request):
-        uploaded_file = request.FILES.get("file")
-        if not uploaded_file:
-            return error_response("Se requiere un archivo STL.", status_code=status.HTTP_400_BAD_REQUEST)
-
-        # Endpoint público sin autenticar: límite más estricto que la subida
-        # de archivos de un pedido real — el parseo de STL es un bucle puro
-        # de Python, así que un archivo grande tiene un costo de CPU real
-        # por petición (ver stl_service.py).
-        if uploaded_file.size > 8 * 1024 * 1024:
-            return error_response("El archivo no puede superar los 8 MB.", status_code=status.HTTP_400_BAD_REQUEST)
-
-        ext = os.path.splitext(uploaded_file.name)[1].lower()
-        if ext != ".stl":
-            return error_response("Solo se aceptan archivos STL.", status_code=status.HTTP_400_BAD_REQUEST)
-
-        from .stl_service import estimate_from_stl
-
-        try:
-            data = uploaded_file.read()
-            estimate = estimate_from_stl(data, max_triangles=150_000)
-        except ValueError as e:
-            return error_response(str(e), status_code=status.HTTP_400_BAD_REQUEST)
-
-        try:
-            result = services.QuoteCalculatorService.calculate(
-                weight_grams=estimate["estimated_weight_grams"],
-                print_time_hours=estimate["estimated_print_time_hours"],
-                priority="NORMAL",
-                shipping_cost=Decimal("0.00"),
-                full_payment_selected=False,
-            )
-        except ValueError as e:
-            return error_response(str(e), status_code=status.HTTP_400_BAD_REQUEST)
-
-        result.pop("config", None)
-        result.pop("printer", None)
-        result.pop("labor_entries_detail", None)
-        result.pop("profit_margin_percentage_used", None)
-        return success_response(
-            data={
-                "weight_grams": str(estimate["estimated_weight_grams"]),
-                "print_time_hours": str(estimate["estimated_print_time_hours"]),
-                "volume_cm3": estimate["volume_cm3"],
-                **{k: str(v) for k, v in result.items()},
-            },
-            message="Estimate calculated",
-        )
 
 
-class PublicManualEstimateView(APIView):
-    """
-    Igual que PublicQuoteEstimateView pero sin STL — para quien ya sabe el
-    peso y el tiempo de impresión de su pieza y no tiene el archivo a la
-    mano. No guarda nada en BD.
-    """
-
-    permission_classes = [AllowAny]
-    throttle_classes = [QuoteEstimateThrottle]
-
-    def post(self, request):
-        serializer = PublicManualEstimateSerializer(data=request.data)
-        if not serializer.is_valid():
-            return error_response("Validation error", errors=serializer.errors)
-
-        printer_id = serializer.validated_data.get("printer_id")
-        printer = None
-        if printer_id:
-            from apps.configuration.models import Printer
-
-            try:
-                printer = Printer.objects.get(id=printer_id, is_active=True)
-            except Printer.DoesNotExist:
-                return error_response("Impresora no encontrada o inactiva.", status_code=status.HTTP_400_BAD_REQUEST)
-
-        try:
-            result = services.QuoteCalculatorService.calculate(
-                weight_grams=serializer.validated_data["weight_grams"],
-                print_time_hours=serializer.validated_data["print_time_hours"],
-                priority="NORMAL",
-                shipping_cost=serializer.validated_data["shipping_cost"],
-                full_payment_selected=False,
-                include_post_processing=serializer.validated_data["include_post_processing"],
-                printer=printer,
-                labor_entries=serializer.validated_data.get("labor_entries"),
-                profit_margin_percentage=serializer.validated_data.get("profit_margin_percentage"),
-            )
-        except ValueError as e:
-            return error_response(str(e), status_code=status.HTTP_400_BAD_REQUEST)
-
-        result.pop("config", None)
-        result.pop("printer", None)
-        result.pop("labor_entries_detail", None)
-        result.pop("profit_margin_percentage_used", None)
-        return success_response(
-            data={
-                "weight_grams": str(serializer.validated_data["weight_grams"]),
-                "print_time_hours": str(serializer.validated_data["print_time_hours"]),
-                "volume_cm3": None,
-                **{k: str(v) for k, v in result.items()},
-            },
-            message="Estimate calculated",
-        )
-
-
-class PublicPrinterListView(APIView):
-    """Catálogo de impresoras activas — para el selector del cotizador público. Sin datos internos."""
-
-    permission_classes = [AllowAny]
-
-    def get(self, request):
-        from apps.configuration.models import Printer
-
-        printers = Printer.objects.filter(is_active=True).order_by("name")
-        return success_response(
-            data={"results": PublicPrinterSerializer(printers, many=True).data},
-            message="Printers retrieved",
-        )
 
 
 class PublicLaborTaskTypeListView(APIView):
@@ -358,6 +193,23 @@ class PublicLaborTaskTypeListView(APIView):
             data={"results": PublicLaborTaskTypeSerializer(task_types, many=True).data},
             message="Labor task types retrieved",
         )
+
+
+class PublicClientTiersView(APIView):
+    """
+    Tipos de cliente activos con su margen para la calculadora pública
+    (los mismos que ya se ven en esa página; nada más de la configuración se expone).
+    """
+
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        from apps.configuration.services import tier_margins
+        from apps.configuration.models import BusinessConfig
+
+        config = BusinessConfig.objects.filter(is_active=True).first()
+        tiers = [{"name": t["name"], "margin": str(t["margin"])} for t in tier_margins(config)]
+        return success_response(data=tiers, message="Client tiers retrieved")
 
 
 class PublicEstimatePdfView(APIView):
@@ -435,6 +287,7 @@ class CalculatorView(APIView):
                 full_payment_selected=serializer.validated_data.get("full_payment_selected", False),
                 printer=printer,
                 include_post_processing=serializer.validated_data.get("include_post_processing", True),
+                finish_level=serializer.validated_data.get("finish_level"),
                 labor_entries=serializer.validated_data.get("labor_entries", []),
                 profit_margin_percentage=serializer.validated_data.get("profit_margin_percentage"),
             )
@@ -446,3 +299,94 @@ class CalculatorView(APIView):
         result.pop("labor_entries_detail", None)
         result.pop("profit_margin_percentage_used", None)
         return success_response(data=result, message="Calculation completed")
+
+
+class AdminQuickQuotePdfView(APIView):
+    """
+    PDF de una cotización rápida para alguien que pregunta precio sin cuenta
+    ni pedido registrado (ej. por WhatsApp) — el admin captura nombre y
+    teléfono a mano. Misma fórmula oficial que CalculatorView, nada se
+    persiste en BD. ?copy=client da la copia sin desglose de costos, lista
+    para reenviar tal cual (mismo patrón que QuotePDFView).
+    """
+
+    permission_classes = [IsAuthenticated, IsAdmin]
+
+    def post(self, request):
+        serializer = QuickQuotePdfSerializer(data=request.data)
+        if not serializer.is_valid():
+            return error_response("Validation error", errors=serializer.errors)
+
+        printer_id = serializer.validated_data.get("printer_id")
+        printer = None
+        if printer_id:
+            from apps.configuration.models import Printer
+
+            try:
+                printer = Printer.objects.get(id=printer_id, is_active=True)
+            except Printer.DoesNotExist:
+                return error_response("Impresora no encontrada o inactiva.", status_code=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            result = services.QuoteCalculatorService.calculate(
+                weight_grams=serializer.validated_data["weight_grams"],
+                print_time_hours=serializer.validated_data["print_time_hours"],
+                priority=serializer.validated_data["priority"],
+                shipping_cost=serializer.validated_data.get("shipping_cost", 0),
+                full_payment_selected=serializer.validated_data.get("full_payment_selected", False),
+                printer=printer,
+                include_post_processing=serializer.validated_data.get("include_post_processing", True),
+                finish_level=serializer.validated_data.get("finish_level"),
+                labor_entries=serializer.validated_data.get("labor_entries", []),
+                profit_margin_percentage=serializer.validated_data.get("profit_margin_percentage"),
+            )
+        except ValueError as e:
+            return error_response(str(e), status_code=status.HTTP_400_BAD_REQUEST)
+
+        as_client_copy = request.query_params.get("copy") == "client"
+        pdf_bytes = QuotePDFService.generate_quick_quote(
+            customer_name=serializer.validated_data["customer_name"],
+            customer_phone=serializer.validated_data["customer_phone"],
+            result=result,
+            priority=serializer.validated_data["priority"],
+            viewer_is_admin=not as_client_copy,
+            items=serializer.validated_data.get("items", []),
+        )
+        response = HttpResponse(pdf_bytes, content_type="application/pdf")
+        response["Content-Disposition"] = 'attachment; filename="cotizacion-rapida.pdf"'
+        return response
+
+
+class AdminProfitabilityReportView(APIView):
+    """Rentabilidad agregada por impresora, a partir de cotizaciones aceptadas. Solo admin."""
+
+    permission_classes = [IsAuthenticated, IsAdmin]
+
+    def get(self, request):
+        rows = services.ProfitabilityReportService.by_printer()
+        return success_response(
+            data={"results": [{k: str(v) if isinstance(v, Decimal) else v for k, v in row.items()} for row in rows]},
+            message="Profitability report retrieved",
+        )
+
+
+class AdminParseSlicedFileView(APIView):
+    """POST /api/v1/admin/calculator/parse-3mf/ — lee gramos, horas y colores por placa; no guarda nada."""
+
+    permission_classes = [IsAuthenticated, IsAdmin]
+    parser_classes = [MultiPartParser]
+    MAX_BYTES = 200 * 1024 * 1024
+
+    def post(self, request):
+        upload = request.FILES.get("file")
+        if not upload:
+            return error_response("Sube un archivo .gcode.3mf.")
+        if not upload.name.lower().endswith(".3mf"):
+            return error_response("El archivo debe ser .gcode.3mf de Bambu Studio.")
+        if upload.size > self.MAX_BYTES:
+            return error_response("El archivo pesa más de 200 MB.")
+        try:
+            plates = services.parse_sliced_3mf(upload)
+        except ValueError as exc:
+            return error_response(str(exc))
+        return success_response(data={"plates": plates}, message="File parsed")

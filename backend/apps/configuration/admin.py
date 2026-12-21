@@ -8,6 +8,7 @@ from apps.configuration.models import (
     BusinessConfig,
     BusinessHours,
     Holiday,
+    ClientTier,
     LaborTaskType,
     PaymentInstructions,
 )
@@ -44,3 +45,8 @@ class LaborTaskTypeAdmin(admin.ModelAdmin):
     search_fields = ["name"]
     ordering = ["display_order"]
     readonly_fields = ["id", "created_at", "updated_at"]
+
+
+@admin.register(ClientTier)
+class ClientTierAdmin(admin.ModelAdmin):
+    list_display = ["name", "margin_percentage", "display_order", "is_active"]

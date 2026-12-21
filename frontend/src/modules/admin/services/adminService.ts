@@ -3,7 +3,7 @@ import api from '@/services/api'
 import type {
   Order, AdminOrderSummary, AdminUser, Payment, BusinessConfig,
   PaymentInstructions, DashboardMetrics, PaginatedResponse, Printer, Material, MaterialColor,
-  LaborTaskType, LaborEntryInput,
+  LaborTaskType, LaborEntryInput, QuoteItem,
 } from '@/types'
 
 // --- Dashboard ---
@@ -11,6 +11,26 @@ import type {
 export async function getDashboard(): Promise<DashboardMetrics> {
   const { data } = await api.get('/admin/dashboard/')
   return data.data
+}
+
+// --- Reportes ---
+
+export interface ProfitabilityRow {
+  printer_id: string | null
+  printer_name: string
+  quotes_count: number
+  total_revenue: string
+  total_material_cost: string
+  total_energy_cost: string
+  total_labor_cost: string
+  total_depreciation_cost: string
+  total_profit: string
+  margin_percentage: string
+}
+
+export async function getProfitabilityReport(): Promise<ProfitabilityRow[]> {
+  const { data } = await api.get('/admin/reports/profitability/')
+  return data.data.results
 }
 
 // --- Pedidos ---
@@ -37,8 +57,22 @@ export async function revertOrderStatus(orderId: string, reason: string): Promis
   await api.put(`/admin/orders/${orderId}/revert/`, { reason })
 }
 
+export async function deleteOrderAdmin(orderId: string): Promise<void> {
+  await api.delete(`/admin/orders/${orderId}/`)
+}
+
+export async function bulkDeleteOrdersAdmin(
+  orderIds: string[],
+): Promise<{ deleted: string[]; failed: { id: string; reason: string }[] }> {
+  const { data } = await api.post('/admin/orders/bulk-delete/', { order_ids: orderIds })
+  return data.data
+}
+
 export async function createAdminOrder(payload: {
-  customer_id: string
+  customer_id?: string
+  customer_phone?: string
+  customer_first_name?: string
+  customer_last_name?: string
   request_type: string
   title: string
   description: string
@@ -79,8 +113,10 @@ export async function createQuote(orderId: string, payload: {
   shipping_cost: string
   printer_id?: string | null
   include_post_processing?: boolean
+  finish_level?: number
   labor_entries?: LaborEntryInput[]
   profit_margin_percentage?: string
+  items?: QuoteItem[]
 }): Promise<{ quote_id: string; total_price: string }> {
   const { data } = await api.post(`/admin/orders/${orderId}/quote/`, payload)
   return data.data
@@ -98,11 +134,45 @@ export async function calculateQuote(payload: {
   full_payment_selected: boolean
   printer_id?: string | null
   include_post_processing?: boolean
+  finish_level?: number
   labor_entries?: LaborEntryInput[]
   profit_margin_percentage?: string
 }): Promise<any> {
   const { data } = await api.post('/admin/calculator/calculate/', payload)
   return data.data
+}
+
+// Cotización rápida: mismos campos que calculateQuote más nombre/teléfono
+// capturados a mano (sin cuenta ni pedido registrado). Descarga el PDF
+// directo — nada se persiste en BD.
+export async function downloadQuickQuotePdf(
+  payload: {
+    weight_grams: string
+    print_time_hours: string
+    shipping_cost: string
+    priority: string
+    customer_name: string
+    customer_phone: string
+    printer_id?: string | null
+    include_post_processing?: boolean
+    finish_level?: number
+    labor_entries?: LaborEntryInput[]
+    profit_margin_percentage?: string
+    items?: QuoteItem[]
+  },
+  filename: string,
+  copy?: 'client',
+): Promise<void> {
+  const response = await api.post('/admin/calculator/quick-quote-pdf/', payload, {
+    responseType: 'blob',
+    params: copy ? { copy } : undefined,
+  })
+  const url = URL.createObjectURL(new Blob([response.data], { type: 'application/pdf' }))
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  link.click()
+  URL.revokeObjectURL(url)
 }
 
 // --- Pagos ---
@@ -129,14 +199,33 @@ export async function manualPayment(orderId: string, payload: {
   await api.post(`/admin/orders/${orderId}/payments/manual-confirmation/`, payload)
 }
 
-export async function processRefund(orderId: string, payload: {
+export interface OtherPendingPayment {
+  id: string
+  order_id: string
+  order_title: string
   amount: string
-  reason: string
-}): Promise<void> {
-  await api.post(`/admin/orders/${orderId}/refund/`, payload)
+}
+
+export async function getOtherPendingPayments(orderId: string): Promise<OtherPendingPayment[]> {
+  const { data } = await api.get(`/admin/orders/${orderId}/payments/other-pending/`)
+  return data.data.results
 }
 
 // --- Envíos ---
+
+export async function setShippingAddress(orderId: string, payload: {
+  address_name: string
+  street: string
+  external_number: string
+  internal_number?: string
+  neighborhood: string
+  postal_code: string
+  city: string
+  state: string
+  references?: string
+}): Promise<void> {
+  await api.post(`/admin/orders/${orderId}/shipping-address/`, payload)
+}
 
 export async function createShipment(orderId: string, payload: {
   carrier_name: string
@@ -173,21 +262,6 @@ export async function updatePaymentInstructions(payload: Partial<PaymentInstruct
   return data.data
 }
 
-export async function listBusinessHours(): Promise<any[]> {
-  const { data } = await api.get('/admin/business-hours/')
-  return data.data.results
-}
-
-export async function updateBusinessHours(payload: {
-  weekday: number
-  is_open: boolean
-  opening_time?: string
-  closing_time?: string
-  notes?: string
-}): Promise<void> {
-  await api.put('/admin/business-hours/', payload)
-}
-
 export async function listHolidays(): Promise<any[]> {
   const { data } = await api.get('/admin/holidays/')
   return data.data.results
@@ -208,18 +282,40 @@ export async function deleteHoliday(holidayId: string): Promise<void> {
 
 // --- Usuarios ---
 
-export async function listAdminUsers(params?: { page?: number; page_size?: number; search?: string }): Promise<PaginatedResponse<AdminUser>> {
+export async function listAdminUsers(params?: { page?: number; page_size?: number; search?: string; status?: 'active' | 'inactive' }): Promise<PaginatedResponse<AdminUser>> {
   const { data } = await api.get('/admin/users/', { params })
-  return data.data
-}
-
-export async function getAdminUser(userId: string): Promise<AdminUser> {
-  const { data } = await api.get(`/admin/users/${userId}/`)
   return data.data
 }
 
 export async function updateUserRole(userId: string, role: 'CUSTOMER' | 'ADMIN'): Promise<AdminUser> {
   const { data } = await api.put(`/admin/users/${userId}/role/`, { role })
+  return data.data
+}
+
+export async function reactivateUser(userId: string): Promise<AdminUser> {
+  const { data } = await api.put(`/admin/users/${userId}/reactivate/`)
+  return data.data
+}
+
+export async function createAdminUser(payload: {
+  phone: string
+  first_name: string
+  last_name?: string
+  email?: string
+  role?: 'CUSTOMER' | 'ADMIN'
+}): Promise<AdminUser> {
+  const { data } = await api.post('/admin/users/', payload)
+  return data.data
+}
+
+export async function deleteAdminUser(userId: string): Promise<void> {
+  await api.delete(`/admin/users/${userId}/`)
+}
+
+export async function bulkDeleteUsersAdmin(
+  userIds: string[],
+): Promise<{ deleted: string[]; failed: { id: string; reason: string }[] }> {
+  const { data } = await api.post('/admin/users/bulk-delete/', { user_ids: userIds })
   return data.data
 }
 
@@ -244,16 +340,6 @@ export async function exportPaymentsCSV(params?: Record<string, string>): Promis
 }
 
 // --- Historial de pagos de cliente ---
-
-export async function getCustomerPaymentHistory(userId: string): Promise<{
-  total_paid: string
-  total_orders: number
-  average_ticket: string
-  payments: Payment[]
-}> {
-  const { data } = await api.get(`/admin/users/${userId}/payments/`)
-  return data.data
-}
 
 // --- Impresoras ---
 
@@ -347,6 +433,13 @@ export async function updateMaterial(materialId: string, payload: {
   return data.data
 }
 
+export async function bulkDeleteMaterialsAdmin(
+  materialIds: string[],
+): Promise<{ deleted: string[]; failed: { id: string; reason: string }[] }> {
+  const { data } = await api.post('/admin/materials/bulk-delete/', { material_ids: materialIds })
+  return data.data
+}
+
 export async function deleteMaterial(materialId: string): Promise<void> {
   await api.delete(`/admin/materials/${materialId}/`)
 }
@@ -359,6 +452,18 @@ export async function setMaterialStock(materialId: string, inStock: boolean): Pr
 export async function setMaterialColorStock(materialId: string, name: string, inStock: boolean): Promise<Material> {
   const { data } = await api.patch(`/admin/materials/${materialId}/colors/`, { name, in_stock: inStock })
   return data.data
+}
+
+export interface MaterialPriceHistoryEntry {
+  id: string
+  price_per_kg: string
+  changed_by_name: string
+  created_at: string
+}
+
+export async function getMaterialPriceHistory(materialId: string): Promise<MaterialPriceHistoryEntry[]> {
+  const { data } = await api.get(`/admin/materials/${materialId}/price-history/`)
+  return data.data.results
 }
 
 // --- Descuentos ---
@@ -413,4 +518,44 @@ export async function updateDiscountCode(discountId: string, payload: {
 
 export async function deleteDiscountCode(discountId: string): Promise<void> {
   await api.delete(`/admin/discounts/${discountId}/`)
+}
+
+export async function setDiscountCodeActive(discountId: string, isActive: boolean): Promise<DiscountCode> {
+  const { data } = await api.patch(`/admin/discounts/${discountId}/active/`, { is_active: isActive })
+  return data.data
+}
+
+export async function bulkDeleteDiscountCodesAdmin(
+  discountIds: string[],
+): Promise<{ deleted: string[]; failed: { id: string; reason: string }[] }> {
+  const { data } = await api.post('/admin/discounts/bulk-delete/', { discount_ids: discountIds })
+  return data.data
+}
+
+// --- Tipos de cliente (margen por quién compra) ---
+export interface ClientTier {
+  id: string
+  name: string
+  margin_percentage: string
+  display_order: number
+  is_active: boolean
+}
+
+export async function listClientTiers(): Promise<ClientTier[]> {
+  const { data } = await api.get('/admin/client-tiers/')
+  return data.data
+}
+
+export async function createClientTier(payload: Partial<ClientTier>): Promise<ClientTier> {
+  const { data } = await api.post('/admin/client-tiers/', payload)
+  return data.data
+}
+
+export async function updateClientTier(id: string, payload: Partial<ClientTier>): Promise<ClientTier> {
+  const { data } = await api.put(`/admin/client-tiers/${id}/`, payload)
+  return data.data
+}
+
+export async function deleteClientTier(id: string): Promise<void> {
+  await api.delete(`/admin/client-tiers/${id}/`)
 }

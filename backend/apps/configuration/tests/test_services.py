@@ -3,6 +3,7 @@
 from decimal import Decimal
 
 import pytest
+from rest_framework import serializers
 
 from apps.configuration import selectors
 from apps.configuration.models import LaborTaskType, Printer
@@ -90,3 +91,15 @@ class TestLaborTaskTypeSelectors:
         found = selectors.get_labor_task_type_by_id(str(task_type.id))
         assert found is not None
         assert found.id == task_type.id
+
+
+def test_whatsapp_number_normalizes_to_ten_digits() -> None:
+    """Acepta espacios y +52; guarda 10 dígitos; rechaza números incompletos."""
+    from apps.configuration.serializers import BusinessConfigSerializer
+
+    serializer = BusinessConfigSerializer()
+    assert serializer.validate_whatsapp_number("+52 961 693 0101") == "9616930101"
+    assert serializer.validate_whatsapp_number("961-693-0101") == "9616930101"
+    assert serializer.validate_whatsapp_number("") == ""
+    with pytest.raises(serializers.ValidationError):
+        serializer.validate_whatsapp_number("961 693")

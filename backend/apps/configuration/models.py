@@ -10,6 +10,7 @@ Configuración global del negocio:
 """
 
 import uuid
+from decimal import Decimal
 
 from django.db import models
 
@@ -35,6 +36,8 @@ class BusinessConfig(models.Model):
 
     # Riesgo y ganancia
     failure_percentage = models.DecimalField(max_digits=5, decimal_places=2)
+    # Margen default de cualquier cotización sin tipo de cliente elegido.
+    # Los márgenes por tipo de cliente viven en ClientTier.
     profit_margin_percentage = models.DecimalField(max_digits=5, decimal_places=2)
 
     # Multiplicadores de prioridad
@@ -50,6 +53,9 @@ class BusinessConfig(models.Model):
     # Plazos
     deposit_deadline_hours = models.PositiveIntegerField()
     balance_deadline_days = models.PositiveIntegerField()
+
+    # Contacto: WhatsApp del negocio, 10 dígitos sin lada de país (sale en los PDFs).
+    whatsapp_number = models.CharField(max_length=10, blank=True, default="")
 
     is_active = models.BooleanField(default=True)
 
@@ -219,3 +225,26 @@ class LaborTaskType(models.Model):
 
     def __str__(self) -> str:
         return self.name
+
+
+class ClientTier(models.Model):
+    """
+    Tipo de cliente con su margen de ganancia (ej. Público, Amigos, Familiares,
+    Mayoreo). Catálogo editable por el admin; se elige al cotizar.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    name = models.CharField(max_length=50, unique=True)
+    margin_percentage = models.DecimalField(max_digits=5, decimal_places=2)
+    display_order = models.IntegerField(default=0)
+    is_active = models.BooleanField(default=True)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "client_tiers"
+        ordering = ["display_order", "name"]
+
+    def __str__(self) -> str:
+        return f"{self.name} ({self.margin_percentage}%)"

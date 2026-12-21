@@ -1,27 +1,30 @@
-// Servicios de cotizaciones para clientes
+// Acciones sobre una cotización que usa el panel admin (aceptar, rechazar, PDF)
 import api from '@/services/api'
-import type { Quote, PaginatedResponse } from '@/types'
 
-export async function listOrderQuotes(orderId: string): Promise<PaginatedResponse<Quote>> {
-  const { data } = await api.get(`/orders/${orderId}/quotes/`)
-  return data.data
-}
-
-export async function getQuote(quoteId: string): Promise<Quote> {
-  const { data } = await api.get(`/quotes/${quoteId}/`)
-  return data.data
-}
-
-export async function acceptQuote(quoteId: string, paymentOption: 'DEPOSIT' | 'FULL_PAYMENT'): Promise<void> {
-  await api.put(`/quotes/${quoteId}/accept/`, { payment_option: paymentOption })
+export async function acceptQuote(
+  quoteId: string,
+  paymentOption: 'DEPOSIT' | 'FULL_PAYMENT',
+  discountCode?: string,
+): Promise<void> {
+  await api.put(`/quotes/${quoteId}/accept/`, {
+    payment_option: paymentOption,
+    discount_code: discountCode || undefined,
+  })
 }
 
 export async function rejectQuote(quoteId: string, reason: string): Promise<void> {
   await api.put(`/quotes/${quoteId}/reject/`, { reason })
 }
 
-export async function downloadQuotePDF(quoteId: string, filename: string): Promise<void> {
-  const response = await api.get(`/quotes/${quoteId}/pdf/`, { responseType: 'blob' })
+export async function downloadQuotePDF(
+  quoteId: string,
+  filename: string,
+  copy?: 'client',
+): Promise<void> {
+  const response = await api.get(`/quotes/${quoteId}/pdf/`, {
+    responseType: 'blob',
+    params: copy ? { copy } : undefined,
+  })
   const url = URL.createObjectURL(new Blob([response.data], { type: 'application/pdf' }))
   const link = document.createElement('a')
   link.href = url

@@ -5,7 +5,10 @@ QuoteCalculatorService: calcula precios según docs/business/05-cost-calculator.
 QuoteService: crea, acepta, rechaza y expira cotizaciones.
 """
 
-from decimal import ROUND_HALF_UP, Decimal
+import zipfile
+from decimal import ROUND_CEILING, ROUND_HALF_UP, Decimal, InvalidOperation
+from typing import IO, Any
+from xml.etree import ElementTree
 
 from django.db import transaction
 from django.utils import timezone
@@ -20,6 +23,27 @@ from .models import Quote, QuoteLaborEntry, QuoteSnapshot, QuoteStatus
 def _round_money(value: Decimal) -> Decimal:
     """Redondea importes monetarios a dos decimales con ROUND_HALF_UP."""
     return value.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
+def _round_up_to_whole_peso(value: Decimal) -> Decimal:
+    """
+    Redondea el total hacia arriba al peso entero siguiente — decisión
+    explícita del usuario (2026-10-06, reemplaza el precio psicológico
+    terminado en .99 usado antes): con pago mixto efectivo/transferencia,
+    los centavos no aportan nada y en efectivo generan fricción real
+    (nadie trae monedas de 90 centavos para completar un .99). Nunca
+    cobra menos de lo calculado, el salto máximo es de $0.99.
+    Ej: $4,114.27 → $4,115.00. Ya en peso entero no cambia.
+    """
+    return value.to_integral_value(rounding=ROUND_CEILING).quantize(Decimal("0.01"))
+
+
+# Niveles de acabado (decisión del dueño, 2026-11-18). Consumibles = peso ×
+# post_processing_cost_per_gram × factor; los niveles 3 y 4 suman 10% de merma
+# (piezas que se arruinan al lijar/pintar) sobre material + energía + consumibles.
+# El tiempo de aplicarlos se cobra en Mano de obra (el frontend lo precarga).
+FINISH_CONSUMABLE_FACTOR = {0: Decimal("0"), 1: Decimal("0"), 2: Decimal("1"), 3: Decimal("2"), 4: Decimal("3")}
+FINISH_WASTE_PERCENTAGE = {0: Decimal("0"), 1: Decimal("0"), 2: Decimal("0"), 3: Decimal("10"), 4: Decimal("10")}
 
 
 class QuoteCalculatorService:
@@ -41,9 +65,13 @@ class QuoteCalculatorService:
         include_post_processing: bool = True,
         labor_entries: list[dict] | None = None,
         profit_margin_percentage: Decimal | None = None,
+        finish_level: int | None = None,
     ) -> dict:
         """
         Calcula el desglose de costos.
+        finish_level (0–4) manda sobre include_post_processing; sin él, el booleano
+        equivale a nivel 2 (encendido) o 0 (apagado) — así siguen funcionando los
+        endpoints públicos que solo mandan el booleano.
         Si no se pasa config, obtiene el registro activo de BusinessConfig.
         energy_cost = (printer.power_watts / 1000) × horas × tarifa_kwh
         depreciation_cost = (printer.purchase_cost / printer.estimated_lifetime_hours) × horas,
@@ -94,9 +122,16 @@ class QuoteCalculatorService:
                 }
             )
 
-        post_processing_cost = (weight_grams * config.post_processing_cost_per_gram) if include_post_processing else Decimal("0.00")
+        if finish_level is None:
+            finish_level = 2 if include_post_processing else 0
+        if finish_level not in FINISH_CONSUMABLE_FACTOR:
+            raise ValueError("El nivel de acabado debe ser de 0 a 4.")
+
+        post_processing_cost = weight_grams * config.post_processing_cost_per_gram * FINISH_CONSUMABLE_FACTOR[finish_level]
         packaging_cost = config.packaging_cost
-        risk_cost = (material_cost + energy_cost) * (config.failure_percentage / Decimal("100"))
+        risk_cost = (material_cost + energy_cost) * (config.failure_percentage / Decimal("100")) + (
+            material_cost + energy_cost + post_processing_cost
+        ) * (FINISH_WASTE_PERCENTAGE[finish_level] / Decimal("100"))
 
         base_cost = (
             material_cost + energy_cost + labor_cost + post_processing_cost
@@ -124,9 +159,26 @@ class QuoteCalculatorService:
 
         price_before_tax = total_before_discount - discount_amount
         tax_amount = price_before_tax * (config.tax_percentage / Decimal("100"))
-        total_price = price_before_tax + tax_amount
+        total_price = _round_money(price_before_tax + tax_amount)
+
+        # El total que se cobra sube al peso entero siguiente (ver
+        # _round_up_to_whole_peso) — nada de centavos en un pago que puede
+        # ser en efectivo. rounding_adjustment queda expuesto como su
+        # propia línea en el desglose para que Subtotal + IVA + este
+        # ajuste siga sumando exacto al Total.
+        rounded_total_price = _round_up_to_whole_peso(total_price)
+        rounding_adjustment = rounded_total_price - total_price
+        total_price = rounded_total_price
+
+        from apps.production.services import delivery_business_days
+
+        delivery_min, delivery_max = delivery_business_days(
+            priority, finish_level, print_time_hours, config.failure_percentage
+        )
 
         return {
+            "delivery_days_min": delivery_min,
+            "delivery_days_max": delivery_max,
             "material_cost": _round_money(material_cost),
             "energy_cost": _round_money(energy_cost),
             "labor_cost": _round_money(labor_cost),
@@ -142,9 +194,11 @@ class QuoteCalculatorService:
             "profit_amount": _round_money(profit_amount),
             "discount_amount": _round_money(discount_amount),
             "tax_amount": _round_money(tax_amount),
-            "total_price": _round_money(total_price),
+            "rounding_adjustment": rounding_adjustment,
+            "total_price": total_price,
             "labor_entries_detail": labor_entries_detail,
             "profit_margin_percentage_used": effective_margin,
+            "finish_level": finish_level,
             "config": config,
             "printer": printer,
         }
@@ -163,6 +217,8 @@ class QuoteService:
         include_post_processing: bool = True,
         labor_entries: list[dict] | None = None,
         profit_margin_percentage: Decimal | None = None,
+        finish_level: int | None = None,
+        items: list[dict] | None = None,
     ) -> Quote:
         """
         Crea una cotización para el pedido con datos reales de Bambu Studio.
@@ -196,6 +252,7 @@ class QuoteService:
             include_post_processing=include_post_processing,
             labor_entries=labor_entries,
             profit_margin_percentage=profit_margin_percentage,
+            finish_level=finish_level,
         )
         config: BusinessConfig = result["config"]
 
@@ -208,6 +265,15 @@ class QuoteService:
             printer=printer,
             weight_grams=weight_grams,
             print_time_hours=print_time_hours,
+            finish_level=result["finish_level"],
+            items=[
+                {
+                    "name": item["name"],
+                    "quantity": item["quantity"],
+                    "grams": str(item["grams"]) if item.get("grams") is not None else None,
+                }
+                for item in items or []
+            ],
             material_cost=result["material_cost"],
             energy_cost=result["energy_cost"],
             labor_cost=result["labor_cost"],
@@ -220,6 +286,7 @@ class QuoteService:
             profit_amount=result["profit_amount"],
             discount_amount=Decimal("0.00"),
             tax_amount=result["tax_amount"],
+            rounding_adjustment=result["rounding_adjustment"],
             total_price=result["total_price"],
             quote_status=QuoteStatus.PENDING,
             expires_at=quote_expires_at,
@@ -295,11 +362,22 @@ class QuoteService:
 
     @staticmethod
     @transaction.atomic
-    def accept_quote(quote: Quote, payment_option: str, user) -> Quote:
+    def accept_quote(quote: Quote, payment_option: str, user, discount_code: str | None = None) -> Quote:
         """
-        El cliente acepta la cotización.
+        El cliente acepta la cotización — o el admin en su nombre, después de
+        que el cliente confirmó por WhatsApp (ningún cliente inicia sesión en
+        el sitio, decisión del usuario 2026-10-16). `user` es quien hace clic
+        (cliente o admin), no necesariamente el dueño del pedido — por eso el
+        descuento/código siempre se atribuye a `order.customer`, nunca a
+        `user`, para no romper la validación de códigos personales ni el
+        histórico de redenciones.
         Transiciona el pedido a APPROVED → PENDING_DEPOSIT.
         Crea un Payment PENDING con el monto correspondiente.
+        discount_code: opcional, se combina con el descuento por pago completo
+        (ambos se restan del precio antes de IVA, en ese orden). Lanza
+        ValueError si el código no es válido — mismas reglas que
+        DiscountService.validate_code (activo, vigente, min_order_amount,
+        límite de usos).
         """
         # Bloqueado: un doble envío (reintento de red, doble clic) no debe
         # poder pasar la validación de PENDING dos veces y crear dos Payment
@@ -310,34 +388,70 @@ class QuoteService:
             raise ValueError(
                 f"Solo se puede aceptar una cotización en estado PENDING. Estado actual: {quote.quote_status}"
             )
-        if quote.order.customer_id != user.id:
+        if quote.order.customer_id != user.id and not user.is_admin:
             raise ValueError("Solo el propietario del pedido puede aceptar la cotización.")
 
         order = quote.order
         now = timezone.now()
 
-        # Aplica descuento para pago completo
-        discount_amount = Decimal("0.00")
-        tax_amount = quote.tax_amount
-        if payment_option == "FULL_PAYMENT":
-            try:
-                snapshot = quote.snapshot
-                price_before_tax = quote.total_price - quote.tax_amount
-                discount_amount = _round_money(
-                    price_before_tax * (snapshot.full_payment_discount_percentage / Decimal("100"))
-                )
-                new_base = price_before_tax - discount_amount
-                tax_amount = _round_money(new_base * (snapshot.tax_percentage / Decimal("100")))
-            except Quote.snapshot.RelatedObjectDoesNotExist:
-                pass
+        # Aplica descuento por pago completo y, si se dio, un código de descuento.
+        # Ambos se restan del precio antes de IVA, en ese orden — un código no
+        # puede dejar el precio en negativo (DiscountService.calculate_discount
+        # ya limita el monto al total sobre el que se aplica). Se resta
+        # rounding_adjustment para recuperar el precio exacto antes del
+        # redondeo a peso entero (ver _round_up_to_whole_peso) — si no, el
+        # descuento se calcularía sobre una base inflada hasta $0.99 de más.
+        price_before_tax = quote.total_price - quote.tax_amount - quote.rounding_adjustment
+        snapshot = getattr(quote, "snapshot", None)
 
-        final_total = quote.total_price - quote.tax_amount - discount_amount + tax_amount
+        full_payment_discount = Decimal("0.00")
+        if payment_option == "FULL_PAYMENT" and snapshot is not None:
+            full_payment_discount = _round_money(
+                price_before_tax * (snapshot.full_payment_discount_percentage / Decimal("100"))
+            )
+        base_after_full_payment = price_before_tax - full_payment_discount
+
+        code_discount = Decimal("0.00")
+        if discount_code:
+            from apps.loyalty.services import DiscountService
+
+            code_discount = DiscountService.apply_discount(
+                code=discount_code,
+                order=order,
+                customer=order.customer,
+                order_total=base_after_full_payment,
+            )
+
+        discount_amount = full_payment_discount + code_discount
+        new_base = base_after_full_payment - code_discount
+        if discount_amount > 0 and snapshot is not None:
+            tax_amount = _round_money(new_base * (snapshot.tax_percentage / Decimal("100")))
+        else:
+            tax_amount = quote.tax_amount
+
+        if discount_amount > 0:
+            # El total cambió por el descuento — se recalcula el redondeo
+            # a peso entero sobre el nuevo total (ver _round_up_to_whole_peso).
+            exact_total = new_base + tax_amount
+            final_total = _round_up_to_whole_peso(exact_total)
+            rounding_adjustment = final_total - exact_total
+        else:
+            # Sin descuento, el total no cambia — conserva su ajuste original.
+            final_total = quote.total_price
+            rounding_adjustment = quote.rounding_adjustment
+
         quote.discount_amount = discount_amount
         quote.tax_amount = tax_amount
+        quote.rounding_adjustment = rounding_adjustment
         quote.total_price = final_total
         quote.quote_status = QuoteStatus.ACCEPTED
         quote.accepted_at = now
-        quote.save(update_fields=["discount_amount", "tax_amount", "total_price", "quote_status", "accepted_at", "updated_at"])
+        quote.save(
+            update_fields=[
+                "discount_amount", "tax_amount", "rounding_adjustment", "total_price",
+                "quote_status", "accepted_at", "updated_at",
+            ]
+        )
 
         # Monto del pago según modalidad
         from apps.payments.models import Payment, PaymentMethod, PaymentStatus, PaymentType
@@ -403,12 +517,12 @@ class QuoteService:
     @staticmethod
     @transaction.atomic
     def reject_quote(quote: Quote, user, reason: str = "") -> Quote:
-        """El cliente rechaza la cotización."""
+        """El cliente rechaza la cotización — o el admin en su nombre (ver accept_quote)."""
         if quote.quote_status != QuoteStatus.PENDING:
             raise ValueError(
                 f"Solo se puede rechazar una cotización en estado PENDING. Estado actual: {quote.quote_status}"
             )
-        if quote.order.customer_id != user.id:
+        if quote.order.customer_id != user.id and not user.is_admin:
             raise ValueError("Solo el propietario del pedido puede rechazar la cotización.")
 
         quote.quote_status = QuoteStatus.REJECTED
@@ -466,3 +580,148 @@ class QuoteService:
         )
 
         return quote
+
+
+class ProfitabilityReportService:
+    """
+    Reporte de rentabilidad a partir del desglose de costos ya guardado en
+    cada cotización. Solo agrupa por impresora — Quote tiene FK real a
+    Printer (`quote.printer`), pero no existe ninguna relación entre
+    Order/Quote y el catálogo de Material (el costeo usa
+    material_cost_per_kg de BusinessConfig, no un Material específico), así
+    que "por material" no es posible sin agregar esa relación primero.
+    Solo cuenta cotizaciones ACEPTADAS — son las únicas que representan
+    ingreso real, no un desglose no persiste ni una que el cliente rechazó.
+    """
+
+    @staticmethod
+    def by_printer() -> list[dict]:
+        from django.db.models import Count, Sum
+
+        rows = list(
+            Quote.objects.filter(quote_status=QuoteStatus.ACCEPTED, is_deleted=False)
+            .values("printer_id", "printer__name", "printer__brand")
+            .annotate(
+                quotes_count=Count("id"),
+                total_revenue=Sum("total_price"),
+                total_material_cost=Sum("material_cost"),
+                total_energy_cost=Sum("energy_cost"),
+                total_labor_cost=Sum("labor_cost"),
+                total_depreciation_cost=Sum("depreciation_cost"),
+                total_profit=Sum("profit_amount"),
+            )
+            .order_by("-total_profit")
+        )
+
+        results = []
+        for row in rows:
+            revenue = row["total_revenue"] or Decimal("0.00")
+            profit = row["total_profit"] or Decimal("0.00")
+            margin_percentage = (
+                (profit / revenue * Decimal("100")).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
+                if revenue > 0
+                else Decimal("0.0")
+            )
+            printer_name = (
+                f"{row['printer__brand']} {row['printer__name']}".strip()
+                if row["printer_id"]
+                else "Sin impresora"
+            )
+            results.append(
+                {
+                    "printer_id": str(row["printer_id"]) if row["printer_id"] else None,
+                    "printer_name": printer_name,
+                    "quotes_count": row["quotes_count"],
+                    "total_revenue": row["total_revenue"] or Decimal("0.00"),
+                    "total_material_cost": row["total_material_cost"] or Decimal("0.00"),
+                    "total_energy_cost": row["total_energy_cost"] or Decimal("0.00"),
+                    "total_labor_cost": row["total_labor_cost"] or Decimal("0.00"),
+                    "total_depreciation_cost": row["total_depreciation_cost"] or Decimal("0.00"),
+                    "total_profit": profit,
+                    "margin_percentage": margin_percentage,
+                }
+            )
+        return results
+
+
+# --- Lector de archivos laminados de Bambu Studio (.gcode.3mf) ---
+# Antes vivía en la app catalog (eliminada el 2026-11-19); lo usa el formulario de cotizar.
+
+_SLICE_INFO = "Metadata/slice_info.config"
+_SLICE_INFO_MAX_BYTES = 2 * 1024 * 1024
+_CENT = Decimal("0.01")
+_MILLI = Decimal("0.001")
+
+
+def _positive(value: str | None) -> bool:
+    try:
+        return Decimal(value or "0") > 0
+    except InvalidOperation:
+        return False
+
+
+def parse_sliced_3mf(file: IO[bytes]) -> list[dict[str, Any]]:
+    """
+    Lee gramos, tiempo y piezas de cada placa de un .gcode.3mf de Bambu Studio.
+    Solo abre slice_info.config (unos KB); nunca extrae el resto del zip.
+    """
+    not_sliced = "El archivo no está laminado. En Bambu Studio usa Laminar y luego Exportar archivo laminado (.gcode.3mf)."
+    try:
+        with zipfile.ZipFile(file) as archive:
+            try:
+                info = archive.getinfo(_SLICE_INFO)
+            except KeyError:
+                raise ValueError(not_sliced)
+            if info.file_size > _SLICE_INFO_MAX_BYTES:
+                raise ValueError("El archivo no parece un proyecto de Bambu Studio.")
+            raw = archive.read(info)
+    except zipfile.BadZipFile:
+        raise ValueError("El archivo está dañado o no es un .3mf.")
+
+    try:
+        # ponytail: ElementTree de stdlib; el tamaño ya está acotado arriba y
+        # el expat de Python 3.14 bloquea la expansión masiva de entidades.
+        root = ElementTree.fromstring(raw)
+    except ElementTree.ParseError:
+        raise ValueError("No se pudo leer la información de laminado del archivo.")
+
+    plates = []
+    for plate in root.findall("plate"):
+        meta = {m.get("key"): m.get("value") for m in plate.findall("metadata")}
+        names = [o.get("name", "") for o in plate.findall("object") if o.get("skipped") != "true"]
+        try:
+            grams = Decimal(meta.get("weight") or "0")
+            seconds = Decimal(meta.get("prediction") or "0")
+            index = int(meta.get("index") or 0)
+        except (InvalidOperation, ValueError):
+            continue
+        if not names or grams <= 0 or seconds <= 0:
+            continue
+        pieces = len(names)
+        hours = seconds / 3600
+        # Colores con filamento realmente usado en la placa: con 2 o más la pieza ya sale
+        # a color (AMS) y no hace falta pintarla.
+        colors = sorted(
+            {
+                (f.get("color") or "").upper()
+                for f in plate.findall("filament")
+                if f.get("color") and _positive(f.get("used_g"))
+            }
+        )
+        plates.append(
+            {
+                "plate": index,
+                "object_names": names,
+                "colors": colors,
+                "pieces": pieces,
+                "grams_total": grams.quantize(_CENT),
+                "hours_total": hours.quantize(_MILLI),
+                "grams_per_piece": (grams / pieces).quantize(_CENT),
+                "hours_per_piece": (hours / pieces).quantize(_MILLI),
+            }
+        )
+    if not plates:
+        if root.find("plate") is None:
+            raise ValueError(not_sliced)
+        raise ValueError("El archivo no trae ninguna placa laminada con piezas.")
+    return plates

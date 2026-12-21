@@ -10,11 +10,13 @@ from decimal import Decimal
 
 import pytest
 
+from apps.authentication.models import User
 from apps.configuration.models import BusinessConfig, LaborTaskType, Printer
+from apps.loyalty.models import DiscountCode, DiscountRedemption, DiscountType
 from apps.orders.models import EventType, Order, OrderEvent, OrderStatus, RequestType
 from apps.payments.models import Payment, PaymentType
 from apps.quotes.models import Quote, QuoteLaborEntry, QuoteSnapshot, QuoteStatus
-from apps.quotes.services import QuoteCalculatorService, QuoteService
+from apps.quotes.services import ProfitabilityReportService, QuoteCalculatorService, QuoteService
 
 # 750 minutos × $15.00/h = $187.50 — reproduce el mismo labor_cost que el
 # ejemplo oficial usaba con print_time_hours × labor_cost_per_hour (12.5h × 15.00).
@@ -128,7 +130,8 @@ class TestQuoteCalculatorService:
         assert result["profit_amount"] == Decimal("100.73")
         assert result["discount_amount"] == Decimal("0.00")
         assert result["tax_amount"] == Decimal("69.84")
-        assert result["total_price"] == Decimal("506.31")
+        assert result["rounding_adjustment"] == Decimal("0.69")
+        assert result["total_price"] == Decimal("507.00")
 
     def test_calculo_urgente_aplica_multiplicador(self, db):
         """Caso 25: prioridad URGENT aplica urgent_multiplier = 1.30."""
@@ -196,8 +199,11 @@ class TestQuoteCalculatorService:
         )
         # El documento muestra 414.66, pero usa total_before_discount redondeado (436.48).
         # El código opera con el valor exacto (436.475), por eso el total real es 414.65.
+        # Aquí el total exacto ya cae en un peso entero (481.00), así que el
+        # redondeo no agrega nada.
         assert result["discount_amount"] == Decimal("21.82")
         assert result["tax_amount"] == Decimal("66.34")
+        assert result["rounding_adjustment"] == Decimal("0.00")
         assert result["total_price"] == Decimal("481.00")
 
     def test_sin_pago_completo_no_hay_descuento(self, db):
@@ -796,10 +802,19 @@ class TestAcceptQuote:
         with pytest.raises(ValueError, match="PENDING"):
             QuoteService.accept_quote(quote=quote, payment_option="DEPOSIT", user=customer)
 
-    def test_lanza_error_si_no_es_el_propietario(self, customer, admin_user):
+    def test_lanza_error_si_no_es_el_propietario_ni_admin(self, customer, admin_user):
         order, quote = self._setup(customer, admin_user)
+        otro_cliente = User.objects.create_user(phone="+529611000099", first_name="Otro")
         with pytest.raises(ValueError, match="propietario"):
-            QuoteService.accept_quote(quote=quote, payment_option="DEPOSIT", user=admin_user)
+            QuoteService.accept_quote(quote=quote, payment_option="DEPOSIT", user=otro_cliente)
+
+    def test_admin_puede_aceptar_en_nombre_del_cliente(self, customer, admin_user):
+        # Ningún cliente inicia sesión en el sitio (decisión 2026-10-16) —
+        # el admin acepta después de que el cliente confirmó por WhatsApp.
+        order, quote = self._setup(customer, admin_user)
+        QuoteService.accept_quote(quote=quote, payment_option="DEPOSIT", user=admin_user)
+        quote.refresh_from_db()
+        assert quote.quote_status == QuoteStatus.ACCEPTED
 
     def test_crea_evento_quote_accepted(self, customer, admin_user):
         order, quote = self._setup(customer, admin_user)
@@ -808,6 +823,64 @@ class TestAcceptQuote:
             order=order,
             event_type=EventType.QUOTE_ACCEPTED,
         ).exists()
+
+    def test_codigo_de_descuento_reduce_el_total(self, customer, admin_user):
+        from django.utils import timezone
+
+        order, quote = self._setup(customer, admin_user)
+        total_sin_descuento = quote.total_price
+        DiscountCode.objects.create(
+            code="BIENVENIDA10",
+            discount_type=DiscountType.PERCENTAGE,
+            discount_value=Decimal("10.00"),
+            min_order_amount=Decimal("0.00"),
+            valid_from=timezone.now() - timezone.timedelta(days=1),
+            is_active=True,
+        )
+        QuoteService.accept_quote(
+            quote=quote, payment_option="DEPOSIT", user=customer, discount_code="bienvenida10"
+        )
+        quote.refresh_from_db()
+        assert quote.discount_amount > Decimal("0.00")
+        assert quote.total_price < total_sin_descuento
+        assert DiscountRedemption.objects.filter(order=order, customer=customer).exists()
+        assert DiscountCode.objects.get(code="BIENVENIDA10").current_uses == 1
+
+    def test_codigo_de_descuento_se_combina_con_pago_completo(self, customer, admin_user):
+        from django.utils import timezone
+
+        order, quote = self._setup(customer, admin_user)
+        total_solo_pago_completo = QuoteCalculatorService.calculate(
+            weight_grams=quote.weight_grams,
+            print_time_hours=quote.print_time_hours,
+            priority=order.priority,
+            shipping_cost=quote.shipping_cost,
+            full_payment_selected=True,
+        )["total_price"]
+        DiscountCode.objects.create(
+            code="EXTRA5",
+            discount_type=DiscountType.FIXED_AMOUNT,
+            discount_value=Decimal("5.00"),
+            min_order_amount=Decimal("0.00"),
+            valid_from=timezone.now() - timezone.timedelta(days=1),
+            is_active=True,
+        )
+        QuoteService.accept_quote(
+            quote=quote, payment_option="FULL_PAYMENT", user=customer, discount_code="EXTRA5"
+        )
+        quote.refresh_from_db()
+        # El descuento por código se resta después del de pago completo, así
+        # que el total final es menor al de solo aplicar el pago completo.
+        assert quote.total_price < total_solo_pago_completo
+
+    def test_codigo_de_descuento_invalido_lanza_error(self, customer, admin_user):
+        order, quote = self._setup(customer, admin_user)
+        with pytest.raises(ValueError, match="no encontrado"):
+            QuoteService.accept_quote(
+                quote=quote, payment_option="DEPOSIT", user=customer, discount_code="NOEXISTE"
+            )
+        quote.refresh_from_db()
+        assert quote.quote_status == QuoteStatus.PENDING
 
 
 @pytest.mark.django_db
@@ -863,10 +936,17 @@ class TestRejectQuote:
         with pytest.raises(ValueError, match="PENDING"):
             QuoteService.reject_quote(quote=quote, user=customer)
 
-    def test_lanza_error_si_no_es_el_propietario(self, customer, admin_user):
+    def test_lanza_error_si_no_es_el_propietario_ni_admin(self, customer, admin_user):
         order, quote = self._setup(customer, admin_user)
+        otro_cliente = User.objects.create_user(phone="+529611000098", first_name="Otro")
         with pytest.raises(ValueError, match="propietario"):
-            QuoteService.reject_quote(quote=quote, user=admin_user)
+            QuoteService.reject_quote(quote=quote, user=otro_cliente)
+
+    def test_admin_puede_rechazar_en_nombre_del_cliente(self, customer, admin_user):
+        order, quote = self._setup(customer, admin_user)
+        QuoteService.reject_quote(quote=quote, user=admin_user, reason="El cliente avisó por WhatsApp")
+        quote.refresh_from_db()
+        assert quote.quote_status == QuoteStatus.REJECTED
 
     def test_crea_evento_quote_rejected(self, customer, admin_user):
         order, quote = self._setup(customer, admin_user)
@@ -907,3 +987,93 @@ class TestExpireQuote:
             order=order,
             event_type=EventType.STATUS_CHANGED,
         ).exists()
+
+
+@pytest.mark.django_db
+class TestProfitabilityReportService:
+    def test_agrupa_por_impresora(self, customer, admin_user):
+        printer = Printer.objects.create(name="Ender 3", brand="Creality", power_watts=220)
+        order1 = _make_order(customer)
+        order2 = _make_order(customer)
+        quote1 = _make_quote_direct(order1, admin_user, status=QuoteStatus.ACCEPTED)
+        quote1.printer = printer
+        quote1.save(update_fields=["printer"])
+        quote2 = _make_quote_direct(order2, admin_user, status=QuoteStatus.ACCEPTED)
+        quote2.printer = printer
+        quote2.save(update_fields=["printer"])
+
+        results = ProfitabilityReportService.by_printer()
+        assert len(results) == 1
+        row = results[0]
+        assert row["printer_name"] == "Creality Ender 3"
+        assert row["quotes_count"] == 2
+        assert row["total_revenue"] == Decimal("872.96")
+        assert row["total_profit"] == Decimal("201.46")
+
+    def test_cotizacion_sin_impresora_cae_en_bucket_sin_impresora(self, customer, admin_user):
+        order = _make_order(customer)
+        _make_quote_direct(order, admin_user, status=QuoteStatus.ACCEPTED)
+
+        results = ProfitabilityReportService.by_printer()
+        assert len(results) == 1
+        assert results[0]["printer_id"] is None
+        assert results[0]["printer_name"] == "Sin impresora"
+
+    def test_solo_cuenta_cotizaciones_aceptadas(self, customer, admin_user):
+        order1 = _make_order(customer)
+        order2 = _make_order(customer)
+        _make_quote_direct(order1, admin_user, status=QuoteStatus.PENDING)
+        _make_quote_direct(order2, admin_user, status=QuoteStatus.REJECTED)
+
+        results = ProfitabilityReportService.by_printer()
+        assert results == []
+
+    def test_calcula_margen_porcentual(self, customer, admin_user):
+        order = _make_order(customer)
+        _make_quote_direct(order, admin_user, status=QuoteStatus.ACCEPTED)
+
+        results = ProfitabilityReportService.by_printer()
+        # 100.73 / 436.48 * 100 = 23.076... redondeado a 23.1
+        assert results[0]["margin_percentage"] == Decimal("23.1")
+
+
+@pytest.mark.django_db
+def test_finish_levels_scale_consumables_and_waste() -> None:
+    """Niveles 0–1 sin consumibles; 2/3/4 ×1/×2/×3; 3 y 4 suman 10% de merma."""
+    config = _make_config()
+
+    def calc(level: int) -> dict:
+        return QuoteCalculatorService.calculate(
+            weight_grams=Decimal("100"), print_time_hours=Decimal("1"), priority="NORMAL",
+            shipping_cost=Decimal("0"), full_payment_selected=False, config=config, finish_level=level,
+        )
+
+    rate = config.post_processing_cost_per_gram * 100
+    assert calc(0)["post_processing_cost"] == calc(1)["post_processing_cost"] == Decimal("0.00")
+    assert calc(2)["post_processing_cost"] == round(rate, 2)
+    assert calc(4)["post_processing_cost"] == round(rate * 3, 2)
+    assert calc(3)["risk_cost"] > calc(2)["risk_cost"]
+    with pytest.raises(ValueError):
+        calc(5)
+
+
+def test_piece_rows_split_price_by_weight_and_add_up_exactly() -> None:
+    """El reparto del total entre piezas siempre suma el precio exacto."""
+    from apps.quotes.pdf_service import QuotePDFService
+
+    items = [
+        {"name": "Charola 25 cm", "quantity": 1, "grams": "115"},
+        {"name": "Charola 18 cm", "quantity": 2, "grams": "60"},
+    ]
+    rows = QuotePDFService._piece_rows(items, Decimal("381.00"), "Bandeja", "", show_grams=False)
+    totals = [Decimal(r[4].replace("$", "").replace(",", "")) for r in rows]
+    assert sum(totals) == Decimal("381.00")
+    assert totals[0] > totals[1] / 2  # la grande vale más que cada chica
+
+    # Sin gramos se reparte por cantidad; sin piezas queda un solo renglón.
+    rows = QuotePDFService._piece_rows(
+        [{"name": "A", "quantity": 1, "grams": None}, {"name": "B", "quantity": 2, "grams": None}],
+        Decimal("100.00"), "X", "", show_grams=False,
+    )
+    assert sum(Decimal(r[4].replace("$", "")) for r in rows) == Decimal("100.00")
+    assert len(QuotePDFService._piece_rows([], Decimal("50"), "X", "", show_grams=False)) == 1

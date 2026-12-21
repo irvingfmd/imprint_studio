@@ -1,8 +1,8 @@
 <template>
-  <div class="p-6 max-w-3xl">
+  <div class="p-4 sm:p-6 w-full">
     <div class="flex items-center justify-between mb-6">
       <div>
-        <h1 class="text-xl font-semibold text-white">Impresoras</h1>
+        <h1 class="text-xl font-semibold text-fg">Impresoras</h1>
         <p class="text-line text-sm mt-0.5">Catálogo de impresoras 3D disponibles</p>
       </div>
       <AppButton size="sm" @click="openCreate">+ Nueva impresora</AppButton>
@@ -21,10 +21,10 @@
         <div
           v-for="p in printers"
           :key="p.id"
-          class="flex items-center gap-4 bg-surface rounded-xl px-4 py-3 border border-line/20"
+          class="flex flex-wrap items-center gap-x-4 gap-y-2 bg-surface rounded-xl px-4 py-3 border border-line/20"
         >
-          <div class="flex-1 min-w-0">
-            <p class="text-sm font-medium text-white truncate">{{ p.brand ? `${p.brand} ${p.name}` : p.name }}</p>
+          <div class="flex-1 min-w-[12rem]">
+            <p class="text-sm font-medium text-fg">{{ p.brand ? `${p.brand} ${p.name}` : p.name }}</p>
             <p class="text-xs text-line/70 mt-0.5">
               {{ p.power_watts }}W promedio
               <span v-if="p.max_power_watts"> · {{ p.max_power_watts }}W máx. técnico</span>
@@ -32,14 +32,14 @@
             </p>
           </div>
           <span
-            :class="p.is_active ? 'text-green-300 bg-green-900/40 border-green-800' : 'text-line bg-line/10 border-line/20'"
+            :class="p.is_active ? 'text-green-700 bg-green-100 border-green-300' : 'text-line bg-line/10 border-line/20'"
             class="text-xs px-2 py-0.5 rounded-full border shrink-0"
           >
             {{ p.is_active ? 'Activa' : 'Inactiva' }}
           </span>
           <div class="flex gap-1.5 shrink-0">
             <button class="px-2 py-1 rounded text-xs bg-line/10 text-line hover:bg-line/20 transition-colors" @click="openEdit(p)">Editar</button>
-            <button class="text-xs text-red-400 hover:text-red-300 px-2 py-1" @click="confirmDelete(p)">Eliminar</button>
+            <button class="text-xs text-danger hover:text-danger/80 px-2 py-1" @click="confirmDelete(p)">Eliminar</button>
           </div>
         </div>
       </div>
@@ -55,15 +55,15 @@
       aria-modal="true"
       @keydown.esc="showForm = false"
     >
-      <div class="bg-surface rounded-2xl border border-line/20 p-6 w-full max-w-sm">
-        <h3 class="text-lg font-semibold text-white mb-4">{{ editingId ? 'Editar' : 'Nueva' }} impresora</h3>
+      <div class="bg-surface rounded-2xl border border-line/20 p-6 w-full max-w-sm max-h-[90vh] overflow-y-auto">
+        <h2 class="text-lg font-semibold text-fg mb-4">{{ editingId ? 'Editar' : 'Nueva' }} impresora</h2>
         <div class="space-y-3">
-          <AppInput v-model="form.name" label="Nombre del modelo" placeholder="Ej: X1 Carbon" :error="formErrors.name" />
-          <AppInput v-model="form.brand" label="Marca" placeholder="Ej: Bambu Lab" />
-          <AppInput v-model="form.power_watts" label="Potencia promedio (W)" type="number" placeholder="350" :error="formErrors.power_watts" />
-          <AppInput v-model="form.max_power_watts" label="Potencia máxima técnica (W)" type="number" placeholder="1000 (opcional)" />
-          <AppInput v-model="form.purchase_cost" label="Costo de compra (MXN, opcional)" type="number" placeholder="12000" />
-          <AppInput v-model="form.estimated_lifetime_hours" label="Vida útil estimada en horas (opcional)" type="number" placeholder="5000" />
+          <AppInput v-model="form.name" label="Nombre del modelo" tooltip="Cómo se llama la impresora (ej. A1, X1 Carbon). Así aparece al cotizar." placeholder="Ej: X1 Carbon" :error="formErrors.name" />
+          <AppInput v-model="form.brand" label="Marca" tooltip="Quién la fabrica (ej. Bambu Lab)." placeholder="Ej: Bambu Lab" />
+          <AppInput v-model="form.power_watts" label="Potencia promedio (W)" tooltip="Los watts que gasta en promedio al imprimir. Con esto se calcula la luz de cada trabajo. La A1 con AMS Lite gasta alrededor de 120 W en promedio." type="number" placeholder="350" :error="formErrors.power_watts" />
+          <AppInput v-model="form.max_power_watts" label="Potencia máxima técnica (W)" tooltip="Opcional. El consumo máximo de la ficha técnica; solo informativo, no cambia el precio." type="number" placeholder="1000 (opcional)" />
+          <AppInput v-model="form.purchase_cost" label="Costo de compra (MXN, opcional)" tooltip="Lo que pagaste por la impresora. Junto con la vida útil, calcula el desgaste que se cobra por hora de impresión." type="number" placeholder="12000" />
+          <AppInput v-model="form.estimated_lifetime_hours" label="Vida útil estimada en horas (opcional)" tooltip="Cuántas horas crees que imprimirá antes de reemplazarla. Desgaste por hora = costo de compra ÷ vida útil." type="number" placeholder="5000" />
           <p class="text-xs text-line/70 -mt-1">Si llenas ambos, la cotización cobra la depreciación de esta impresora automáticamente.</p>
           <label class="flex items-center gap-2 text-sm text-line cursor-pointer">
             <input v-model="form.is_active" type="checkbox" class="rounded" />
@@ -87,10 +87,10 @@
       aria-modal="true"
       @keydown.esc="deletingPrinter = null"
     >
-      <div class="bg-surface rounded-2xl border border-line/20 p-6 w-full max-w-sm">
-        <h3 class="text-lg font-semibold text-white mb-2">Eliminar impresora</h3>
+      <div class="bg-surface rounded-2xl border border-line/20 p-6 w-full max-w-sm max-h-[90vh] overflow-y-auto">
+        <h2 class="text-lg font-semibold text-fg mb-2">Eliminar impresora</h2>
         <p class="text-sm text-line mb-4">
-          ¿Eliminar <strong class="text-white">{{ deletingPrinter.brand ? `${deletingPrinter.brand} ${deletingPrinter.name}` : deletingPrinter.name }}</strong>?
+          ¿Eliminar <strong class="text-fg">{{ deletingPrinter.brand ? `${deletingPrinter.brand} ${deletingPrinter.name}` : deletingPrinter.name }}</strong>?
           Esta acción no se puede deshacer.
         </p>
         <div class="flex gap-2">
@@ -193,6 +193,7 @@ function validate(): boolean {
 }
 
 async function handleSave() {
+  if (saving.value) return
   if (!validate()) return
   saving.value = true
   errorMessage.value = ''
