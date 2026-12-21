@@ -56,6 +56,10 @@ def admin_manual_url(order_id):
     return f"/api/v1/admin/orders/{order_id}/payments/manual-confirmation/"
 
 
+def admin_other_pending_url(order_id):
+    return f"/api/v1/admin/orders/{order_id}/payments/other-pending/"
+
+
 def admin_refund_url(order_id):
     return f"/api/v1/admin/orders/{order_id}/refund/"
 
@@ -88,160 +92,16 @@ def _make_payment(order, ptype=PaymentType.DEPOSIT, pstatus=PaymentStatus.PENDIN
 # --- Lista de pagos de un pedido ---
 
 
-@pytest.mark.django_db
-class TestOrderPaymentListView:
-    def test_unauthenticated_returns_401(self, api_client, customer):
-        # Caso 58
-        order = _make_order(customer)
-        resp = api_client.get(order_payments_url(order.id))
-        assert resp.status_code == 401
-
-    def test_customer_sees_own_order_payments(self, auth_client, customer):
-        order = _make_order(customer)
-        _make_payment(order)
-        resp = auth_client.get(order_payments_url(order.id))
-        assert resp.status_code == 200
-        assert resp.data["data"]["count"] == 1
-
-    def test_customer_cannot_see_foreign_order_payments(self, auth_client):
-        # Caso 60
-        from apps.authentication.models import User
-
-        other_user = User.objects.create_user(phone="+529611099910", first_name="Otro")
-        order = _make_order(other_user)
-        _make_payment(order)
-        resp = auth_client.get(order_payments_url(order.id))
-        assert resp.status_code == 403
-
-    def test_nonexistent_order_returns_404(self, auth_client):
-        import uuid
-
-        resp = auth_client.get(order_payments_url(uuid.uuid4()))
-        assert resp.status_code == 404
 
 
 # --- Detalle de pago ---
 
 
-@pytest.mark.django_db
-class TestPaymentDetailView:
-    def test_unauthenticated_returns_401(self, api_client, customer):
-        # Caso 58
-        order = _make_order(customer)
-        payment = _make_payment(order)
-        resp = api_client.get(payment_url(payment.id))
-        assert resp.status_code == 401
-
-    def test_owner_sees_own_payment(self, auth_client, customer):
-        order = _make_order(customer)
-        payment = _make_payment(order)
-        resp = auth_client.get(payment_url(payment.id))
-        assert resp.status_code == 200
-        assert str(payment.id) in str(resp.data["data"]["id"])
-
-    def test_foreign_user_receives_403(self, api_client, customer):
-        # Caso 60
-        from apps.authentication.models import User
-
-        other_user = User.objects.create_user(phone="+529611099911", first_name="Otro")
-        order = _make_order(other_user)
-        payment = _make_payment(order)
-        api_client.force_authenticate(user=customer)
-        resp = api_client.get(payment_url(payment.id))
-        assert resp.status_code == 403
-
-    def test_nonexistent_payment_returns_404(self, auth_client):
-        import uuid
-
-        resp = auth_client.get(payment_url(uuid.uuid4()))
-        assert resp.status_code == 404
 
 
 # --- Subir comprobante ---
 
 
-@pytest.mark.django_db
-class TestPaymentProofView:
-    def test_unauthenticated_returns_401(self, api_client, customer):
-        # Caso 58
-        order = _make_order(customer)
-        payment = _make_payment(order)
-        resp = api_client.post(proof_url(payment.id), {"file_url": "https://x.com/a.pdf"})
-        assert resp.status_code == 401
-
-    def test_uploads_valid_proof(self, auth_client, customer, tmp_path, settings):
-        """Caso 32: comprobante almacenado via multipart."""
-        import io
-
-        settings.MEDIA_ROOT = tmp_path
-        order = _make_order(customer)
-        payment = _make_payment(order)
-        fake_file = io.BytesIO(b"fake image content")
-        fake_file.name = "comprobante.jpg"
-        resp = auth_client.post(
-            proof_url(payment.id),
-            {"file": fake_file},
-            format="multipart",
-        )
-        assert resp.status_code == 200
-        payment.refresh_from_db()
-        assert payment.proof_file_url != ""
-
-    def test_missing_file_returns_400(self, auth_client, customer):
-        order = _make_order(customer)
-        payment = _make_payment(order)
-        resp = auth_client.post(proof_url(payment.id), {}, format="multipart")
-        assert resp.status_code == 400
-
-    def test_invalid_extension_returns_400(self, auth_client, customer):
-        import io
-
-        order = _make_order(customer)
-        payment = _make_payment(order)
-        fake_file = io.BytesIO(b"<script>alert(1)</script>")
-        fake_file.name = "malware.exe"
-        resp = auth_client.post(
-            proof_url(payment.id),
-            {"file": fake_file},
-            format="multipart",
-        )
-        assert resp.status_code == 400
-
-    def test_archivo_mayor_a_10mb_devuelve_400(self, auth_client, customer, tmp_path, settings):
-        import io
-
-        settings.MEDIA_ROOT = tmp_path
-        order = _make_order(customer)
-        payment = _make_payment(order)
-        # Archivo de 11 MB > límite de 10 MB
-        fake_file = io.BytesIO(b"x" * (11 * 1024 * 1024))
-        fake_file.name = "grande.jpg"
-        resp = auth_client.post(
-            proof_url(payment.id),
-            {"file": fake_file},
-            format="multipart",
-        )
-        assert resp.status_code == 400
-        assert "10 MB" in resp.data["message"]
-
-    def test_foreign_user_receives_403(self, api_client, customer):
-        # Caso 60
-        import io
-
-        from apps.authentication.models import User
-
-        other_user = User.objects.create_user(phone="+529611099912", first_name="Otro")
-        order = _make_order(other_user)
-        payment = _make_payment(order)
-        api_client.force_authenticate(user=customer)
-        fake_file = io.BytesIO(b"data")
-        fake_file.name = "a.jpg"
-        resp = api_client.post(
-            proof_url(payment.id),
-            {"file": fake_file},
-            format="multipart",
-        )
-        assert resp.status_code == 403
 
 
 # --- Admin: lista de pagos ---
@@ -427,6 +287,47 @@ class TestAdminManualConfirmationView:
         order = _make_order(customer)
         resp = api_client.post(admin_manual_url(order.id), {})
         assert resp.status_code == 401
+
+
+# --- Admin: otros pagos pendientes del mismo cliente ---
+
+
+@pytest.mark.django_db
+class TestAdminOtherPendingPaymentsView:
+    def test_retorna_otro_pedido_pendiente_del_mismo_cliente(self, admin_client, customer):
+        order1 = _make_order(customer)
+        order2 = _make_order(customer)
+        payment2 = _make_payment(order2)
+        resp = admin_client.get(admin_other_pending_url(order1.id))
+        assert resp.status_code == 200
+        data = resp.data["data"]
+        assert data["count"] == 1
+        assert data["results"][0]["id"] == str(payment2.id)
+        assert data["results"][0]["order_id"] == str(order2.id)
+
+    def test_sin_otros_pedidos_pendientes_retorna_vacio(self, admin_client, customer):
+        order1 = _make_order(customer)
+        resp = admin_client.get(admin_other_pending_url(order1.id))
+        assert resp.status_code == 200
+        assert resp.data["data"]["count"] == 0
+
+    def test_no_incluye_pedidos_de_otro_cliente(self, admin_client, customer, admin_user):
+        order1 = _make_order(customer)
+        other_order = _make_order(admin_user)
+        _make_payment(other_order)
+        resp = admin_client.get(admin_other_pending_url(order1.id))
+        assert resp.status_code == 200
+        assert resp.data["data"]["count"] == 0
+
+    def test_pedido_inexistente_devuelve_404(self, admin_client):
+        import uuid
+        resp = admin_client.get(admin_other_pending_url(uuid.uuid4()))
+        assert resp.status_code == 404
+
+    def test_cliente_no_puede_usar_el_endpoint(self, auth_client, customer):
+        order1 = _make_order(customer)
+        resp = auth_client.get(admin_other_pending_url(order1.id))
+        assert resp.status_code == 403
 
 
 # --- Admin: reembolso ---

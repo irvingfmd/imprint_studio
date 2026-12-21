@@ -35,49 +35,8 @@ def _make_order(customer) -> Order:
     )
 
 
-@pytest.mark.django_db
-class TestGetAddressById:
-    def test_retorna_direccion_existente(self, customer):
-        addr = _make_address(customer)
-        result = selectors.get_address_by_id(str(addr.id))
-        assert result is not None
-        assert result.id == addr.id
-
-    def test_retorna_none_si_no_existe(self, customer):
-        import uuid
-
-        result = selectors.get_address_by_id(str(uuid.uuid4()))
-        assert result is None
 
 
-@pytest.mark.django_db
-class TestGetAddressesForUser:
-    def test_retorna_direcciones_del_usuario(self, customer):
-        _make_address(customer)
-        _make_address(customer)
-        qs = selectors.get_addresses_for_user(str(customer.id))
-        assert qs.count() == 2
-
-    def test_excluye_direcciones_de_otros_usuarios(self, customer):
-        from apps.authentication.models import User
-
-        otro = User.objects.create_user(phone="+529611099801", first_name="Otro")
-        _make_address(customer)
-        _make_address(otro)
-        qs = selectors.get_addresses_for_user(str(customer.id))
-        assert qs.count() == 1
-        assert all(a.user_id == customer.id for a in qs)
-
-    def test_retorna_vacio_si_no_hay_direcciones(self, customer):
-        qs = selectors.get_addresses_for_user(str(customer.id))
-        assert qs.count() == 0
-
-    def test_ordenado_por_created_at_descendente(self, customer):
-        addr1 = _make_address(customer)
-        addr2 = _make_address(customer)
-        qs = list(selectors.get_addresses_for_user(str(customer.id)))
-        # La más reciente primero
-        assert qs[0].created_at >= qs[-1].created_at
 
 
 @pytest.mark.django_db
@@ -96,16 +55,3 @@ class TestGetShipmentById:
         assert result is None
 
 
-@pytest.mark.django_db
-class TestGetShipmentForOrder:
-    def test_retorna_shipment_del_pedido(self, customer):
-        order = _make_order(customer)
-        shipment = Shipment.objects.create(order=order)
-        result = selectors.get_shipment_for_order(str(order.id))
-        assert result is not None
-        assert result.id == shipment.id
-
-    def test_retorna_none_si_pedido_sin_shipment(self, customer):
-        order = _make_order(customer)
-        result = selectors.get_shipment_for_order(str(order.id))
-        assert result is None

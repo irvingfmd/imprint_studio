@@ -1,20 +1,24 @@
 <template>
-  <div class="p-6 max-w-4xl">
+  <div class="p-4 sm:p-6 w-full">
     <div class="flex items-center justify-between mb-6">
       <div>
-        <h1 class="text-xl font-semibold text-white">Pagos</h1>
+        <h1 class="text-xl font-semibold text-fg">Pagos</h1>
         <p class="text-line text-sm mt-0.5">Confirmación y gestión de pagos</p>
       </div>
+      <div class="flex items-center gap-2">
       <button
         @click="handleExportCSV"
-        class="px-4 py-2 rounded-lg bg-line/10 text-white text-sm font-medium hover:bg-line/20 transition-colors"
+        class="px-4 py-2 rounded-lg bg-line/10 text-fg text-sm font-medium hover:bg-line/20 transition-colors"
       >
         Exportar CSV
       </button>
+      <InfoTooltip text="Descarga la lista de pagos (con el filtro elegido) como archivo para abrir en Excel." />
+      </div>
     </div>
 
     <!-- Filtro por estado -->
-    <div class="flex gap-2 mb-4">
+    <div class="flex flex-wrap items-center gap-2 mb-4">
+      <InfoTooltip text="Pendientes: el cliente ya pagó y falta que revises y confirmes. Confirmados: ya los aceptaste. Rechazados: el comprobante no cuadró." />
       <button
         v-for="opt in statusFilters"
         :key="opt.value"
@@ -22,7 +26,7 @@
           'px-3 py-1.5 rounded-lg text-xs font-medium transition-colors',
           activeFilter === opt.value
             ? 'bg-brand text-accent-ink'
-            : 'bg-surface text-line hover:text-white border border-line/20',
+            : 'bg-surface text-line hover:text-fg border border-line/20',
         ]"
         @click="setFilter(opt.value)"
       >
@@ -44,10 +48,10 @@
         <div class="flex items-start justify-between gap-4">
           <div>
             <div class="flex items-center gap-2 mb-1">
-              <span class="text-white font-medium text-sm">{{ PAYMENT_TYPE_LABELS[payment.payment_type] }}</span>
+              <span class="text-fg font-medium text-sm">{{ PAYMENT_TYPE_LABELS[payment.payment_type] }}</span>
               <StatusBadge :status="payment.payment_status" type="payment" />
             </div>
-            <p class="text-2xl font-semibold text-white">{{ formatMXN(payment.amount) }}</p>
+            <p class="text-2xl font-semibold text-fg">{{ formatMXN(payment.amount) }}</p>
             <p class="text-line/70 text-xs mt-1">{{ formatDateTime(payment.created_at) }}</p>
             <p v-if="payment.notes" class="text-line text-xs mt-1">{{ payment.notes }}</p>
           </div>
@@ -88,9 +92,9 @@
       aria-labelledby="reject-payment-modal-title"
       @keydown.esc="showRejectModal = false"
     >
-      <div class="bg-surface rounded-2xl border border-line/20 p-6 w-full max-w-sm">
-        <h3 id="reject-payment-modal-title" class="text-lg font-semibold text-white mb-3">Rechazar pago</h3>
-        <AppInput v-model="rejectReason" label="Motivo" placeholder="¿Por qué se rechaza?" />
+      <div class="bg-surface rounded-2xl border border-line/20 p-6 w-full max-w-sm max-h-[90vh] overflow-y-auto">
+        <h2 id="reject-payment-modal-title" class="text-lg font-semibold text-fg mb-3">Rechazar pago</h2>
+        <AppInput v-model="rejectReason" label="Motivo" placeholder="¿Por qué se rechaza?" tooltip="Por qué no aceptas el comprobante (monto distinto, no llegó la transferencia…). Al cliente se le pide otro por WhatsApp." />
         <div class="flex gap-2 mt-4">
           <AppButton variant="ghost" class="flex-1" @click="showRejectModal = false">Cancelar</AppButton>
           <AppButton variant="danger" class="flex-1" :loading="rejecting !== null" @click="handleReject">Rechazar</AppButton>
@@ -101,6 +105,7 @@
 </template>
 
 <script setup lang="ts">
+import InfoTooltip from '@/components/ui/InfoTooltip.vue'
 import { ref, onMounted, watch } from 'vue'
 import AppCard from '@/components/ui/AppCard.vue'
 import AppButton from '@/components/ui/AppButton.vue'

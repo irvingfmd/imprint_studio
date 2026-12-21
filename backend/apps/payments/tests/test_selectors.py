@@ -42,75 +42,57 @@ def _make_payment(order, status=PaymentStatus.PENDING, ptype=PaymentType.DEPOSIT
     )
 
 
-@pytest.mark.django_db
-class TestGetPaymentById:
-    def test_returns_existing_payment(self, customer):
-        order = _make_order(customer)
-        payment = _make_payment(order)
-        result = selectors.get_payment_by_id(str(payment.id))
-        assert result is not None
-        assert result.id == payment.id
 
-    def test_returns_none_when_not_found(self):
-        import uuid
 
-        result = selectors.get_payment_by_id(str(uuid.uuid4()))
-        assert result is None
-
-    def test_returns_none_when_deleted(self, customer):
-        order = _make_order(customer)
-        payment = _make_payment(order, is_deleted=True)
-        result = selectors.get_payment_by_id(str(payment.id))
-        assert result is None
 
 
 @pytest.mark.django_db
-class TestGetPaymentsForOrder:
-    def test_returns_payments_for_order(self, customer):
-        order = _make_order(customer)
-        _make_payment(order)
-        _make_payment(order, status=PaymentStatus.CONFIRMED)
-        qs = selectors.get_payments_for_order(str(order.id))
-        assert qs.count() == 2
-
-    def test_excludes_deleted(self, customer):
-        order = _make_order(customer)
-        _make_payment(order)
-        _make_payment(order, is_deleted=True)
-        qs = selectors.get_payments_for_order(str(order.id))
-        assert qs.count() == 1
-
-    def test_excludes_other_order_payments(self, customer):
+class TestGetOtherPendingPaymentsForCustomer:
+    def test_retorna_pago_pendiente_de_otro_pedido_del_mismo_cliente(self, customer):
         order1 = _make_order(customer)
         order2 = _make_order(customer)
+        payment2 = _make_payment(order2)
+        results = list(
+            selectors.get_other_pending_payments_for_customer(str(customer.id), exclude_order_id=str(order1.id))
+        )
+        assert results == [payment2]
+
+    def test_excluye_el_pedido_actual(self, customer):
+        order1 = _make_order(customer)
         _make_payment(order1)
-        _make_payment(order2)
-        qs = selectors.get_payments_for_order(str(order1.id))
-        assert qs.count() == 1
+        results = list(
+            selectors.get_other_pending_payments_for_customer(str(customer.id), exclude_order_id=str(order1.id))
+        )
+        assert results == []
 
-    def test_ordered_by_created_at_desc(self, customer):
-        order = _make_order(customer)
-        _make_payment(order)
-        _make_payment(order)
-        qs = list(selectors.get_payments_for_order(str(order.id)))
-        assert qs[0].created_at >= qs[-1].created_at
+    def test_excluye_pagos_no_pendientes(self, customer):
+        order1 = _make_order(customer)
+        order2 = _make_order(customer)
+        _make_payment(order2, status=PaymentStatus.CONFIRMED)
+        results = list(
+            selectors.get_other_pending_payments_for_customer(str(customer.id), exclude_order_id=str(order1.id))
+        )
+        assert results == []
+
+    def test_excluye_pedidos_de_otro_cliente(self, customer, admin_user):
+        order1 = _make_order(customer)
+        other_order = _make_order(admin_user)
+        _make_payment(other_order)
+        results = list(
+            selectors.get_other_pending_payments_for_customer(str(customer.id), exclude_order_id=str(order1.id))
+        )
+        assert results == []
+
+    def test_excluye_pagos_eliminados(self, customer):
+        order1 = _make_order(customer)
+        order2 = _make_order(customer)
+        _make_payment(order2, is_deleted=True)
+        results = list(
+            selectors.get_other_pending_payments_for_customer(str(customer.id), exclude_order_id=str(order1.id))
+        )
+        assert results == []
 
 
-@pytest.mark.django_db
-class TestGetPendingPayments:
-    def test_returns_only_pending(self, customer):
-        order = _make_order(customer)
-        _make_payment(order, status=PaymentStatus.PENDING)
-        _make_payment(order, status=PaymentStatus.CONFIRMED)
-        _make_payment(order, status=PaymentStatus.REJECTED)
-        qs = selectors.get_pending_payments()
-        assert qs.count() == 1
-
-    def test_excludes_deleted(self, customer):
-        order = _make_order(customer)
-        _make_payment(order, status=PaymentStatus.PENDING, is_deleted=True)
-        qs = selectors.get_pending_payments()
-        assert qs.count() == 0
 
 
 @pytest.mark.django_db

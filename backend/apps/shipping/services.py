@@ -35,41 +35,7 @@ class ShippingAddressService:
             is_default=data.get("is_default", False),
         )
 
-    @staticmethod
-    def update_address(address: ShippingAddress, user, data: dict) -> ShippingAddress:
-        """Actualiza una dirección existente. Solo el propietario puede hacerlo."""
-        if address.user_id != user.id:
-            raise ValueError("No tienes permiso para modificar esta dirección.")
 
-        # Si la dirección actualizada es default, limpia la anterior
-        if data.get("is_default"):
-            ShippingAddress.objects.filter(user=user, is_default=True).exclude(id=address.id).update(is_default=False)
-
-        for field in [
-            "address_name",
-            "street",
-            "external_number",
-            "internal_number",
-            "neighborhood",
-            "postal_code",
-            "city",
-            "state",
-            "country",
-            "references",
-            "is_default",
-        ]:
-            if field in data:
-                setattr(address, field, data[field])
-
-        address.save()
-        return address
-
-    @staticmethod
-    def delete_address(address: ShippingAddress, user) -> None:
-        """Elimina una dirección. Solo el propietario puede hacerlo."""
-        if address.user_id != user.id:
-            raise ValueError("No tienes permiso para eliminar esta dirección.")
-        address.delete()
 
 
 class ShipmentService:

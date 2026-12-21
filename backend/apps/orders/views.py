@@ -19,13 +19,9 @@ from .serializers import (
     AdminOrderCreateSerializer,
     AdminOrderDetailSerializer,
     AdminOrderListSerializer,
-    AssignShippingAddressSerializer,
-    CancelOrderSerializer,
+    BulkDeleteOrdersSerializer,
     CreateInternalNoteSerializer,
     InternalNoteSerializer,
-    OrderCreateSerializer,
-    OrderDetailSerializer,
-    OrderListSerializer,
     RequestFileSerializer,
     RequestFileUploadSerializer,
 )
@@ -33,129 +29,14 @@ from .serializers import (
 # --- Vistas para clientes ---
 
 
-class OrderListCreateView(APIView):
-    """Lista los pedidos del cliente autenticado o crea uno nuevo."""
-
-    permission_classes = [IsAuthenticated]
-
-    def get(self, request):
-        orders = selectors.get_orders_for_customer(request.user.id)
-        serializer = OrderListSerializer(orders, many=True)
-        return success_response(
-            data={"count": orders.count(), "results": serializer.data},
-            message="Orders retrieved",
-        )
-
-    def post(self, request):
-        serializer = OrderCreateSerializer(data=request.data)
-        if not serializer.is_valid():
-            return error_response("Validation error", errors=serializer.errors)
-
-        order = services.OrderService.create_order(
-            customer=request.user,
-            data=serializer.validated_data,
-        )
-        return created_response(
-            data={"id": str(order.id), "status": order.status},
-            message="Order created",
-        )
 
 
-class OrderDetailView(APIView):
-    """Detalle de un pedido. Accesible para el propietario o admin."""
-
-    permission_classes = [IsAuthenticated]
-
-    def get(self, request, order_id):
-        order = selectors.get_order_by_id(str(order_id))
-        if not order:
-            return error_response("Order not found", status_code=status.HTTP_404_NOT_FOUND)
-
-        if not is_owner_or_admin(request, order):
-            return error_response("Permission denied", status_code=status.HTTP_403_FORBIDDEN)
-
-        serializer = OrderDetailSerializer(order)
-        return success_response(data=serializer.data, message="Order retrieved")
 
 
-class CancelOrderView(APIView):
-    """El cliente solicita la cancelación de su propio pedido."""
-
-    permission_classes = [IsAuthenticated]
-
-    def put(self, request, order_id):
-        serializer = CancelOrderSerializer(data=request.data)
-        if not serializer.is_valid():
-            return error_response("Validation error", errors=serializer.errors)
-
-        order = selectors.get_order_by_id(str(order_id))
-        if not order:
-            return error_response("Order not found", status_code=status.HTTP_404_NOT_FOUND)
-        if order.customer_id != request.user.id:
-            return error_response("Permission denied", status_code=status.HTTP_403_FORBIDDEN)
-
-        from apps.production.services import OrderStatusTransitionService
-
-        try:
-            OrderStatusTransitionService.cancel_order(
-                order=order,
-                cancelled_by=request.user,
-                reason=serializer.validated_data["reason"],
-            )
-        except ValueError as e:
-            return error_response(str(e), status_code=status.HTTP_400_BAD_REQUEST)
-
-        return success_response(data={}, message="Order cancelled")
 
 
-class RepeatOrderView(APIView):
-    """Clona un pedido existente como uno nuevo. Solo el dueño del pedido."""
-
-    permission_classes = [IsAuthenticated]
-
-    def post(self, request, order_id):
-        order = selectors.get_order_by_id(str(order_id))
-        if not order:
-            return error_response("Order not found", status_code=status.HTTP_404_NOT_FOUND)
-        if order.customer_id != request.user.id:
-            return error_response("Permission denied", status_code=status.HTTP_403_FORBIDDEN)
-
-        new_order = services.OrderService.repeat_order(
-            original_order=order,
-            customer=request.user,
-        )
-        return created_response(
-            data={"id": str(new_order.id), "status": new_order.status},
-            message="Order repeated",
-        )
 
 
-class AssignShippingAddressView(APIView):
-    """Asigna una dirección de envío al pedido del cliente."""
-
-    permission_classes = [IsAuthenticated]
-
-    def put(self, request, order_id):
-        serializer = AssignShippingAddressSerializer(data=request.data)
-        if not serializer.is_valid():
-            return error_response("Validation error", errors=serializer.errors)
-
-        order = selectors.get_order_by_id(str(order_id))
-        if not order:
-            return error_response("Order not found", status_code=status.HTTP_404_NOT_FOUND)
-        if order.customer_id != request.user.id:
-            return error_response("Permission denied", status_code=status.HTTP_403_FORBIDDEN)
-
-        try:
-            services.OrderService.assign_shipping_address(
-                order=order,
-                address_id=str(serializer.validated_data["shipping_address_id"]),
-                user=request.user,
-            )
-        except ValueError as e:
-            return error_response(str(e), status_code=status.HTTP_400_BAD_REQUEST)
-
-        return success_response(data={}, message="Shipping address assigned")
 
 
 class OrderFileListUploadView(APIView):
@@ -187,7 +68,10 @@ class OrderFileListUploadView(APIView):
         uploaded_file = request.FILES.get("file")
 
         if uploaded_file:
-            allowed_extensions = {".stl", ".obj", ".3mf", ".jpg", ".jpeg", ".png", ".webp"}
+            # Solo imágenes de referencia — decisión explícita del usuario
+            # (2026-10-16): uso personal, el archivo 3D (STL/OBJ/3MF) ya no
+            # se guarda en el servidor, el cliente lo manda por WhatsApp.
+            allowed_extensions = {".jpg", ".jpeg", ".png", ".webp"}
             error = validate_upload(uploaded_file, allowed_extensions, max_size_bytes=20 * 1024 * 1024)
             if error:
                 return error_response(error, status_code=status.HTTP_400_BAD_REQUEST)
@@ -208,21 +92,10 @@ class OrderFileListUploadView(APIView):
                 user=request.user,
             )
 
-            auto_quote = None
-            if ext == ".stl":
-                with default_storage.open(save_path, "rb") as f:
-                    file_bytes = f.read()
-                auto_quote = services.OrderService.try_auto_quote(
-                    order, uploaded_file.name, file_bytes, request.user
-                )
-
-            response_data: dict = {"id": str(req_file.id), "file_type": req_file.file_type}
-            if auto_quote:
-                response_data["auto_quote"] = {
-                    "quote_id": str(auto_quote.id),
-                    "total_price": str(auto_quote.total_price),
-                }
-            return created_response(data=response_data, message="File uploaded")
+            return created_response(
+                data={"id": str(req_file.id), "file_type": req_file.file_type},
+                message="File uploaded",
+            )
 
         serializer = RequestFileUploadSerializer(data=request.data)
         if not serializer.is_valid():
@@ -296,10 +169,24 @@ class AdminOrderCreateView(APIView):
 
         from apps.authentication.models import User
 
-        try:
-            customer = User.objects.get(id=serializer.validated_data["customer_id"])
-        except User.DoesNotExist:
-            return error_response("Cliente no encontrado.", status_code=status.HTTP_404_NOT_FOUND)
+        if serializer.validated_data.get("customer_id"):
+            try:
+                customer = User.objects.get(id=serializer.validated_data["customer_id"])
+            except User.DoesNotExist:
+                return error_response("Cliente no encontrado.", status_code=status.HTTP_404_NOT_FOUND)
+        else:
+            # Cliente nuevo (aún sin cuenta) — RegisterService reutiliza la
+            # cuenta existente si ese teléfono ya estaba registrado, en vez
+            # de duplicarla.
+            from apps.authentication.services import RegisterService
+
+            customer = RegisterService().register(
+                {
+                    "phone": serializer.validated_data["customer_phone"],
+                    "first_name": serializer.validated_data["customer_first_name"],
+                    "last_name": serializer.validated_data.get("customer_last_name", ""),
+                }
+            )
 
         order = services.OrderService.create_order(
             customer=customer,
@@ -323,6 +210,37 @@ class AdminOrderDetailView(APIView):
 
         serializer = AdminOrderDetailSerializer(order)
         return success_response(data=serializer.data, message="Order retrieved")
+
+    def delete(self, request, order_id):
+        order = selectors.get_order_by_id(str(order_id))
+        if not order:
+            return error_response("Order not found", status_code=status.HTTP_404_NOT_FOUND)
+
+        try:
+            services.OrderService.delete_order(order)
+        except ValueError as e:
+            return error_response(str(e), status_code=status.HTTP_400_BAD_REQUEST)
+
+        return success_response(data={}, message="Order deleted")
+
+
+class AdminBulkDeleteOrdersView(APIView):
+    """
+    Elimina lógicamente varios pedidos a la vez (selección múltiple en el
+    panel admin). Solo administradores.
+    """
+
+    permission_classes = [IsAuthenticated, IsAdmin]
+
+    def post(self, request):
+        serializer = BulkDeleteOrdersSerializer(data=request.data)
+        if not serializer.is_valid():
+            return error_response("Validation error", errors=serializer.errors)
+
+        result = services.OrderService.delete_orders(
+            [str(order_id) for order_id in serializer.validated_data["order_ids"]]
+        )
+        return success_response(data=result, message="Bulk delete processed")
 
 
 class AdminInternalNotesView(APIView):
@@ -394,8 +312,15 @@ class AdminDashboardView(APIView):
         ready_orders = Order.objects.filter(status=OrderStatus.READY, is_deleted=False).count()
         pending_payments = Payment.objects.filter(payment_status=PaymentStatus.PENDING, is_deleted=False).count()
 
+        # order__is_deleted=False, no solo is_deleted=False del propio pago:
+        # eliminar un pedido (AdminOrderDetailView "Eliminar pedido") no
+        # borra sus pagos — sin este filtro, un pedido de prueba eliminado
+        # con un pago ya confirmado seguía sumando a los ingresos del mes.
         monthly_revenue = Payment.objects.filter(
-            payment_status=PaymentStatus.CONFIRMED, created_at__gte=first_of_month, is_deleted=False
+            payment_status=PaymentStatus.CONFIRMED,
+            created_at__gte=first_of_month,
+            is_deleted=False,
+            order__is_deleted=False,
         ).exclude(payment_type="REFUND").aggregate(total=Sum("amount"))["total"] or Decimal("0")
 
         # --- Ingresos por mes (últimos 6 meses) ---
@@ -404,6 +329,7 @@ class AdminDashboardView(APIView):
                 payment_status=PaymentStatus.CONFIRMED,
                 created_at__gte=six_months_ago,
                 is_deleted=False,
+                order__is_deleted=False,
             )
             .exclude(payment_type="REFUND")
             .annotate(month=TruncMonth("created_at"))
@@ -458,6 +384,19 @@ class AdminDashboardView(APIView):
             .order_by("-count")
         )
 
+        # --- Materiales agotados ---
+        # No hay relación entre Material y Order/Quote (el costeo usa
+        # material_cost_per_kg de BusinessConfig, no el catálogo) — así que
+        # no se puede saber qué pedidos en curso se ven afectados, solo
+        # recordarle al admin qué material marcó como agotado.
+        from apps.materials.models import Material
+
+        materials_out_of_stock = list(
+            Material.objects.filter(in_stock=False, is_active=True)
+            .values("id", "name", "material_type")
+            .order_by("name")
+        )
+
         return success_response(
             data={
                 "pending_orders": pending_orders,
@@ -473,6 +412,7 @@ class AdminDashboardView(APIView):
                 "cancellation_rate": cancellation_rate,
                 "request_type_counts": request_type_counts,
                 "priority_counts": priority_counts,
+                "materials_out_of_stock": materials_out_of_stock,
             },
             message="Dashboard metrics retrieved",
         )

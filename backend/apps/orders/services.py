@@ -49,23 +49,6 @@ class OrderService:
 
         return order
 
-    @staticmethod
-    @transaction.atomic
-    def repeat_order(original_order: Order, customer) -> Order:
-        """Clona un pedido existente como uno nuevo. No copia archivos, pagos ni estado."""
-        return OrderService.create_order(
-            customer=customer,
-            data={
-                "request_type": original_order.request_type,
-                "title": original_order.title,
-                "description": original_order.description,
-                "color": original_order.color,
-                "quantity": original_order.quantity,
-                "dimensions_notes": original_order.dimensions_notes,
-                "priority": original_order.priority,
-                "delivery_method": original_order.delivery_method,
-            },
-        )
 
     @staticmethod
     @transaction.atomic
@@ -128,56 +111,54 @@ class OrderService:
         return request_file
 
     @staticmethod
-    def try_auto_quote(order: Order, filename: str, file_bytes: bytes, user):
+    @transaction.atomic
+    def delete_order(order: Order) -> None:
         """
-        Si el archivo es un STL y el pedido no tiene cotización activa,
-        genera una auto-cotización a partir del volumen estimado.
-
-        Solo se traga errores esperados de un STL inválido/corrupto/no
-        soportado (el admin cotiza manualmente en ese caso) — cualquier
-        otro error se propaga, no se silencia como si fuera lo mismo.
+        Elimina lógicamente un pedido (is_deleted=True) — para limpiar
+        pedidos de prueba o creados por error. Solo admin (ver
+        AdminOrderDetailView.delete). Nunca se borra físicamente: los FK
+        RESTRICT de quotes/payments/files/eventos lo impedirían, y además
+        se perdería el historial. Bloqueado si el pedido tiene algún pago
+        confirmado — un pedido con dinero real de por medio no se borra,
+        se cancela (OrderStatusTransitionService.cancel_order).
         """
-        if not filename.lower().endswith(".stl"):
-            return None
+        from django.utils import timezone
 
-        from apps.quotes.models import Quote, QuoteStatus
+        from apps.payments.models import Payment, PaymentStatus
 
-        if Quote.objects.filter(order=order, quote_status=QuoteStatus.PENDING, is_deleted=False).exists():
-            return None
+        order = Order.objects.select_for_update().get(pk=order.pk)
+        if order.is_deleted:
+            raise ValueError("El pedido ya está eliminado.")
+        if Payment.objects.filter(order=order, payment_status=PaymentStatus.CONFIRMED).exists():
+            raise ValueError("No se puede eliminar un pedido con pagos confirmados. Cancélalo en su lugar.")
 
-        import logging
-        from decimal import Decimal
+        order.is_deleted = True
+        order.deleted_at = timezone.now()
+        order.save(update_fields=["is_deleted", "deleted_at", "updated_at"])
 
-        from apps.quotes.services import QuoteService
-        from apps.quotes.stl_service import estimate_from_stl
-
-        logger = logging.getLogger(__name__)
-
-        try:
-            estimate = estimate_from_stl(file_bytes)
-        except ValueError as exc:
-            # STL inválido, corrupto, en formato ASCII, o demasiado grande —
-            # casos esperados que ya reporta stl_service.py con un mensaje
-            # claro. No es un bug, solo no se puede auto-cotizar este archivo.
-            logger.info("No se pudo auto-cotizar el pedido %s: %s", order.id, exc)
-            return None
-
-        quote = QuoteService.create_quote(
-            order=order,
-            weight_grams=estimate["estimated_weight_grams"],
-            print_time_hours=estimate["estimated_print_time_hours"],
-            shipping_cost=Decimal("0.00"),
-            created_by=user,
-        )
-        logger.info(
-            "Auto-cotización %s generada para pedido %s (vol=%.1f cm³, peso=%.1fg, tiempo=%.1fh)",
-            quote.id,
-            order.id,
-            estimate["volume_cm3"],
-            estimate["estimated_weight_grams"],
-            estimate["estimated_print_time_hours"],
-        )
-        return quote
+    @staticmethod
+    def delete_orders(order_ids: list[str]) -> dict:
+        """
+        Elimina lógicamente varios pedidos a la vez (selección múltiple en
+        el panel admin) — no es una sola transacción: cada pedido se borra
+        de forma independiente con delete_order(), así que si uno falla
+        (pago confirmado, no encontrado, ya eliminado) los demás igual se
+        eliminan. Retorna qué se borró y qué no, con la razón de cada uno.
+        """
+        deleted: list[str] = []
+        failed: list[dict] = []
+        for order_id in order_ids:
+            try:
+                order = Order.objects.get(pk=order_id, is_deleted=False)
+            except Order.DoesNotExist:
+                failed.append({"id": str(order_id), "reason": "Pedido no encontrado o ya eliminado."})
+                continue
+            try:
+                OrderService.delete_order(order)
+                deleted.append(str(order_id))
+            except ValueError as e:
+                failed.append({"id": str(order_id), "reason": str(e)})
+        return {"deleted": deleted, "failed": failed}
 
 
 class InternalNoteService:

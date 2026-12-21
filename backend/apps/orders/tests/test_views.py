@@ -3,9 +3,9 @@ Tests de los endpoints de orders.
 Casos del plan: 8-13, 58, 60, 61.
 """
 
-from unittest.mock import patch
 
 import pytest
+from django.core.files.uploadedfile import SimpleUploadedFile
 
 from apps.orders.models import Order, OrderStatus, RequestType
 from apps.orders.services import OrderService
@@ -38,170 +38,10 @@ def _make_order_via_service(customer, request_type=RequestType.REFERENCE, **kwar
     return OrderService.create_order(customer, data)
 
 
-@pytest.mark.django_db
-class TestOrderListCreate:
-    def test_unauthenticated_returns_401(self, api_client):
-        # Caso 58
-        resp = api_client.get(ORDERS_URL)
-        assert resp.status_code == 401
-
-    def test_get_returns_customer_orders(self, auth_client, customer):
-        _make_order_via_service(customer)
-        resp = auth_client.get(ORDERS_URL)
-        assert resp.status_code == 200
-        assert resp.data["data"]["count"] == 1
-
-    def test_get_excludes_other_customers_orders(self, auth_client, customer, admin_user):
-        _make_order_via_service(admin_user)
-        resp = auth_client.get(ORDERS_URL)
-        assert resp.status_code == 200
-        assert resp.data["data"]["count"] == 0
-
-    def test_post_reference_creates_received_order(self, auth_client):
-        # Caso 8
-        resp = auth_client.post(
-            ORDERS_URL,
-            {
-                "request_type": "REFERENCE",
-                "title": "Busto Iron Man",
-                "description": "Con detalle de pintura",
-                "quantity": 1,
-                "priority": "NORMAL",
-            },
-        )
-        assert resp.status_code == 201
-        assert resp.data["data"]["status"] == OrderStatus.RECEIVED
-
-    def test_post_printable_file_creates_pending_analysis_order(self, auth_client):
-        # Caso 9
-        resp = auth_client.post(
-            ORDERS_URL,
-            {
-                "request_type": "PRINTABLE_FILE",
-                "title": "Pieza mecánica",
-                "description": "Archivo STL adjunto",
-                "quantity": 2,
-            },
-        )
-        assert resp.status_code == 201
-        assert resp.data["data"]["status"] == OrderStatus.PENDING_ANALYSIS
-
-    def test_post_web_model_creates_pending_analysis_order(self, auth_client):
-        resp = auth_client.post(
-            ORDERS_URL,
-            {
-                "request_type": "WEB_MODEL",
-                "title": "Yoda de MakerWorld",
-                "description": "Enlace al modelo",
-                "quantity": 1,
-            },
-        )
-        assert resp.status_code == 201
-        assert resp.data["data"]["status"] == OrderStatus.PENDING_ANALYSIS
-
-    def test_post_invalid_quantity_returns_400(self, auth_client):
-        # Caso 10: quantity = 0
-        resp = auth_client.post(
-            ORDERS_URL,
-            {
-                "request_type": "REFERENCE",
-                "title": "Figura",
-                "description": "Test",
-                "quantity": 0,
-            },
-        )
-        assert resp.status_code == 400
-
-    def test_post_invalid_priority_returns_400(self, auth_client):
-        # Caso 11: prioridad inexistente
-        resp = auth_client.post(
-            ORDERS_URL,
-            {
-                "request_type": "REFERENCE",
-                "title": "Figura",
-                "description": "Test",
-                "quantity": 1,
-                "priority": "SUPER_URGENTE",
-            },
-        )
-        assert resp.status_code == 400
-
-    def test_post_missing_title_returns_400(self, auth_client):
-        resp = auth_client.post(
-            ORDERS_URL,
-            {
-                "request_type": "REFERENCE",
-                "description": "Sin título",
-                "quantity": 1,
-            },
-        )
-        assert resp.status_code == 400
 
 
-@pytest.mark.django_db
-class TestOrderDetail:
-    def test_get_own_order(self, auth_client, customer):
-        # Caso 12: consultar pedido
-        order = _make_order_via_service(customer)
-        resp = auth_client.get(order_url(order.id))
-        assert resp.status_code == 200
-        assert str(resp.data["data"]["id"]) == str(order.id)
-
-    def test_get_foreign_order_returns_403(self, auth_client, admin_user):
-        # Caso 60: cliente accede a pedido ajeno → 403
-        foreign_order = _make_order_via_service(admin_user)
-        resp = auth_client.get(order_url(foreign_order.id))
-        assert resp.status_code == 403
-
-    def test_get_nonexistent_order_returns_404(self, auth_client):
-        import uuid
-
-        resp = auth_client.get(order_url(uuid.uuid4()))
-        assert resp.status_code == 404
-
-    def test_admin_can_view_any_order(self, admin_client, customer):
-        order = _make_order_via_service(customer)
-        resp = admin_client.get(order_url(order.id))
-        assert resp.status_code == 200
-
-    def test_unauthenticated_returns_401(self, api_client, customer):
-        order = _make_order_via_service(customer)
-        resp = api_client.get(order_url(order.id))
-        assert resp.status_code == 401
 
 
-@pytest.mark.django_db
-class TestCancelOrder:
-    @patch("apps.notifications.services.NotificationService.notify_order_cancelled")
-    def test_cancel_own_order_in_cancelable_state(self, mock_notify, auth_client, customer):
-        # Caso 13: cliente cancela pedido
-        order = _make_order_via_service(customer)
-        resp = auth_client.put(cancel_url(order.id), {"reason": "Ya no lo necesito"})
-        assert resp.status_code == 200
-        order.refresh_from_db()
-        assert order.status == OrderStatus.CANCELLED
-        assert order.cancellation_reason == "Ya no lo necesito"
-
-    @patch("apps.notifications.services.NotificationService.notify_order_cancelled")
-    def test_cancel_foreign_order_returns_403(self, mock_notify, auth_client, admin_user):
-        foreign_order = _make_order_via_service(admin_user)
-        resp = auth_client.put(cancel_url(foreign_order.id), {"reason": "Motivo"})
-        assert resp.status_code == 403
-
-    @patch("apps.notifications.services.NotificationService.notify_order_cancelled")
-    def test_cancel_order_in_non_cancelable_state_returns_400(self, mock_notify, auth_client, customer):
-        order = _make_order_via_service(customer)
-        # Forzar un estado no cancelable
-        order.status = OrderStatus.PRINTING
-        order.save()
-        resp = auth_client.put(cancel_url(order.id), {"reason": "Cambié de opinión"})
-        assert resp.status_code == 400
-
-    @patch("apps.notifications.services.NotificationService.notify_order_cancelled")
-    def test_missing_reason_returns_400(self, mock_notify, auth_client, customer):
-        order = _make_order_via_service(customer)
-        resp = auth_client.put(cancel_url(order.id), {})
-        assert resp.status_code == 400
 
 
 @pytest.mark.django_db
@@ -242,6 +82,24 @@ class TestOrderFileListUpload:
         )
         assert resp.status_code == 201
 
+    def test_upload_actual_stl_bytes_is_rejected(self, auth_client, customer):
+        """
+        Decisión del usuario (2026-10-16, uso personal): el servidor ya no
+        guarda el archivo 3D real — solo referencias por URL externa (ver
+        test_upload_valid_file). Una subida multipart real de un .stl debe
+        rechazarse aunque el tipo de pedido sea PRINTABLE_FILE.
+        """
+        order = _make_order_via_service(customer, request_type=RequestType.PRINTABLE_FILE)
+        stl_file = SimpleUploadedFile("pieza.stl", b"fake stl content", content_type="model/stl")
+        resp = auth_client.post(files_url(order.id), {"file": stl_file, "file_type": "STL"}, format="multipart")
+        assert resp.status_code == 400
+
+    def test_upload_actual_image_bytes_still_allowed(self, auth_client, customer):
+        order = _make_order_via_service(customer)
+        image_file = SimpleUploadedFile("foto.jpg", b"fake jpg content", content_type="image/jpeg")
+        resp = auth_client.post(files_url(order.id), {"file": image_file, "file_type": "REFERENCE"}, format="multipart")
+        assert resp.status_code == 201
+
     def test_upload_file_to_foreign_order_returns_403(self, auth_client, admin_user):
         foreign_order = _make_order_via_service(admin_user)
         resp = auth_client.post(
@@ -255,44 +113,6 @@ class TestOrderFileListUpload:
             },
         )
         assert resp.status_code == 403
-
-    def test_binary_stl_upload_generates_auto_quote(self, auth_client, customer, tmp_path, settings):
-        # Cubre el flujo real de subida binaria (no el atajo de file_url que
-        # usan los demás tests) contra el refactor que movió _try_auto_quote
-        # de views.py a OrderService.try_auto_quote.
-        import io
-        import struct
-
-        from apps.configuration.models import BusinessConfig
-
-        settings.MEDIA_ROOT = tmp_path
-        BusinessConfig.objects.create(
-            material_cost_per_kg="25.00",
-            electricity_rate_kwh="2.0000",
-            labor_cost_per_hour="15.00",
-            post_processing_cost_per_gram="0.05",
-            packaging_cost="2.00",
-            failure_percentage="10.00",
-            profit_margin_percentage="30.00",
-            urgent_multiplier="1.30",
-            express_multiplier="1.50",
-            full_payment_discount_percentage="5.00",
-            deposit_deadline_hours=48,
-            balance_deadline_days=7,
-        )
-        order = _make_order_via_service(customer)
-
-        header = b"\x00" * 80
-        triangle = struct.pack("<12f", 0, 0, 1, 0, 0, 0, 10, 0, 0, 0, 10, 0) + struct.pack("<H", 0)
-        stl_bytes = header + struct.pack("<I", 1) + triangle
-        fake_file = io.BytesIO(stl_bytes)
-        fake_file.name = "pieza.stl"
-
-        resp = auth_client.post(files_url(order.id), {"file": fake_file}, format="multipart")
-
-        assert resp.status_code == 201
-        assert "auto_quote" in resp.data["data"]
-
 
 @pytest.mark.django_db
 class TestAdminOrderList:
@@ -385,6 +205,143 @@ class TestAdminOrderDetailActiveQuote:
 
 
 @pytest.mark.django_db
+class TestAdminDeleteOrderView:
+    def test_admin_elimina_pedido_de_prueba(self, admin_client, customer):
+        order = _make_order_via_service(customer)
+        resp = admin_client.delete(f"{ADMIN_ORDERS_URL}{order.id}/")
+        assert resp.status_code == 200
+
+        order.refresh_from_db()
+        assert order.is_deleted is True
+        assert order.deleted_at is not None
+
+    def test_pedido_eliminado_no_aparece_en_detalle(self, admin_client, customer):
+        order = _make_order_via_service(customer)
+        admin_client.delete(f"{ADMIN_ORDERS_URL}{order.id}/")
+        resp = admin_client.get(f"{ADMIN_ORDERS_URL}{order.id}/")
+        assert resp.status_code == 404
+
+    def test_pedido_ya_eliminado_devuelve_404(self, admin_client, customer):
+        # Una vez eliminado, get_order_by_id() ya no lo encuentra (is_deleted=False
+        # es el filtro estándar) — el 400 de "ya está eliminado" en el service solo
+        # se alcanza si algo más llama a delete_order() con un Order ya cargado.
+        order = _make_order_via_service(customer)
+        OrderService.delete_order(order)
+        resp = admin_client.delete(f"{ADMIN_ORDERS_URL}{order.id}/")
+        assert resp.status_code == 404
+
+    def test_pedido_con_pago_confirmado_no_se_puede_eliminar(self, admin_client, customer):
+        from decimal import Decimal
+
+        from apps.payments.models import Payment, PaymentMethod, PaymentStatus, PaymentType
+
+        order = _make_order_via_service(customer)
+        Payment.objects.create(
+            order=order,
+            amount=Decimal("100.00"),
+            payment_type=PaymentType.DEPOSIT,
+            payment_method=PaymentMethod.BANK_TRANSFER,
+            payment_status=PaymentStatus.CONFIRMED,
+        )
+        resp = admin_client.delete(f"{ADMIN_ORDERS_URL}{order.id}/")
+        assert resp.status_code == 400
+        order.refresh_from_db()
+        assert order.is_deleted is False
+
+    def test_cliente_no_puede_eliminar_pedido(self, auth_client, customer):
+        order = _make_order_via_service(customer)
+        resp = auth_client.delete(f"{ADMIN_ORDERS_URL}{order.id}/")
+        assert resp.status_code == 403
+        order.refresh_from_db()
+        assert order.is_deleted is False
+
+    def test_pedido_inexistente_devuelve_404(self, admin_client):
+        import uuid
+
+        resp = admin_client.delete(f"{ADMIN_ORDERS_URL}{uuid.uuid4()}/")
+        assert resp.status_code == 404
+
+
+@pytest.mark.django_db
+class TestAdminBulkDeleteOrdersView:
+    BULK_DELETE_URL = ADMIN_ORDERS_URL + "bulk-delete/"
+
+    def test_elimina_varios_pedidos_a_la_vez(self, admin_client, customer):
+        order1 = _make_order_via_service(customer)
+        order2 = _make_order_via_service(customer)
+        resp = admin_client.post(
+            self.BULK_DELETE_URL,
+            {"order_ids": [str(order1.id), str(order2.id)]},
+            format="json",
+        )
+        assert resp.status_code == 200
+        data = resp.data["data"]
+        assert set(data["deleted"]) == {str(order1.id), str(order2.id)}
+        assert data["failed"] == []
+
+        order1.refresh_from_db()
+        order2.refresh_from_db()
+        assert order1.is_deleted is True
+        assert order2.is_deleted is True
+
+    def test_pedido_con_pago_confirmado_falla_los_demas_se_eliminan(self, admin_client, customer):
+        from decimal import Decimal
+
+        from apps.payments.models import Payment, PaymentMethod, PaymentStatus, PaymentType
+
+        order_ok = _make_order_via_service(customer)
+        order_pagado = _make_order_via_service(customer)
+        Payment.objects.create(
+            order=order_pagado,
+            amount=Decimal("100.00"),
+            payment_type=PaymentType.DEPOSIT,
+            payment_method=PaymentMethod.BANK_TRANSFER,
+            payment_status=PaymentStatus.CONFIRMED,
+        )
+        resp = admin_client.post(
+            self.BULK_DELETE_URL,
+            {"order_ids": [str(order_ok.id), str(order_pagado.id)]},
+            format="json",
+        )
+        assert resp.status_code == 200
+        data = resp.data["data"]
+        assert data["deleted"] == [str(order_ok.id)]
+        assert len(data["failed"]) == 1
+        assert data["failed"][0]["id"] == str(order_pagado.id)
+        assert "pagos confirmados" in data["failed"][0]["reason"]
+
+        order_ok.refresh_from_db()
+        order_pagado.refresh_from_db()
+        assert order_ok.is_deleted is True
+        assert order_pagado.is_deleted is False
+
+    def test_id_inexistente_se_reporta_como_fallido(self, admin_client):
+        import uuid
+
+        missing_id = str(uuid.uuid4())
+        resp = admin_client.post(self.BULK_DELETE_URL, {"order_ids": [missing_id]}, format="json")
+        assert resp.status_code == 200
+        data = resp.data["data"]
+        assert data["deleted"] == []
+        assert data["failed"][0]["id"] == missing_id
+
+    def test_lista_vacia_devuelve_400(self, admin_client):
+        resp = admin_client.post(self.BULK_DELETE_URL, {"order_ids": []}, format="json")
+        assert resp.status_code == 400
+
+    def test_id_invalido_devuelve_400(self, admin_client):
+        resp = admin_client.post(self.BULK_DELETE_URL, {"order_ids": ["no-es-un-uuid"]}, format="json")
+        assert resp.status_code == 400
+
+    def test_cliente_no_puede_usar_bulk_delete(self, auth_client, customer):
+        order = _make_order_via_service(customer)
+        resp = auth_client.post(self.BULK_DELETE_URL, {"order_ids": [str(order.id)]}, format="json")
+        assert resp.status_code == 403
+        order.refresh_from_db()
+        assert order.is_deleted is False
+
+
+@pytest.mark.django_db
 class TestAdminDashboard:
     def test_admin_gets_metrics(self, admin_client):
         resp = admin_client.get(DASHBOARD_URL)
@@ -400,6 +357,25 @@ class TestAdminDashboard:
     def test_customer_at_dashboard_returns_403(self, auth_client):
         resp = auth_client.get(DASHBOARD_URL)
         assert resp.status_code == 403
+
+    def test_materials_agotados_aparecen_en_dashboard(self, admin_client):
+        from apps.materials.models import Material, MaterialType
+
+        agotado = Material.objects.create(
+            name="PETG negro", material_type=MaterialType.PETG, price_per_kg="450.00", in_stock=False,
+        )
+        Material.objects.create(
+            name="PLA blanco", material_type=MaterialType.PLA, price_per_kg="330.00", in_stock=True,
+        )
+        Material.objects.create(
+            name="ABS agotado inactivo", material_type=MaterialType.ABS, price_per_kg="400.00",
+            in_stock=False, is_active=False,
+        )
+        resp = admin_client.get(DASHBOARD_URL)
+        assert resp.status_code == 200
+        out_of_stock = resp.data["data"]["materials_out_of_stock"]
+        names = [m["name"] for m in out_of_stock]
+        assert names == ["PETG negro"]
 
     def test_monthly_revenue_excluye_pagos_eliminados(self, admin_client, customer):
         from decimal import Decimal
@@ -423,6 +399,43 @@ class TestAdminDashboard:
         )
         deleted_payment.is_deleted = True
         deleted_payment.save(update_fields=["is_deleted"])
+
+        resp = admin_client.get(DASHBOARD_URL)
+
+        assert resp.status_code == 200
+        assert Decimal(resp.data["data"]["monthly_revenue"]) == Decimal("100.00")
+
+    def test_monthly_revenue_excluye_pagos_de_pedidos_eliminados(self, admin_client, customer):
+        """
+        Eliminar un pedido (AdminOrderDetailView "Eliminar pedido") no borra
+        sus pagos — sin filtrar también por order__is_deleted, un pago ya
+        confirmado de un pedido de prueba eliminado seguía sumando a los
+        ingresos del mes (encontrado en vivo: $19,413 de pedidos de prueba
+        ya "eliminados" seguían contando como ingresos reales).
+        """
+        from decimal import Decimal
+
+        from apps.payments.models import Payment, PaymentMethod, PaymentStatus, PaymentType
+
+        order_real = _make_order_via_service(customer)
+        Payment.objects.create(
+            order=order_real,
+            amount=Decimal("100.00"),
+            payment_type=PaymentType.DEPOSIT,
+            payment_method=PaymentMethod.BANK_TRANSFER,
+            payment_status=PaymentStatus.CONFIRMED,
+        )
+
+        order_de_prueba = _make_order_via_service(customer)
+        Payment.objects.create(
+            order=order_de_prueba,
+            amount=Decimal("19413.00"),
+            payment_type=PaymentType.FULL_PAYMENT,
+            payment_method=PaymentMethod.BANK_TRANSFER,
+            payment_status=PaymentStatus.CONFIRMED,
+        )
+        order_de_prueba.is_deleted = True
+        order_de_prueba.save(update_fields=["is_deleted"])
 
         resp = admin_client.get(DASHBOARD_URL)
 

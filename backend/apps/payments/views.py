@@ -2,22 +2,20 @@
 Vistas para la app payments.
 """
 
-import os
 
 from rest_framework import status
-from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 
 from apps.orders.selectors import get_order_by_id
-from core.permissions import IsAdmin, is_owner_or_admin
+from core.permissions import IsAdmin
 from core.responses import created_response, error_response, success_response
-from core.uploads import validate_upload
 
 from . import selectors, services
 from .serializers import (
     ConfirmPaymentSerializer,
     ManualConfirmationSerializer,
+    OtherPendingPaymentSerializer,
     PaymentSerializer,
     RefundSerializer,
     RejectPaymentSerializer,
@@ -26,90 +24,10 @@ from .serializers import (
 # --- Vistas para clientes ---
 
 
-class OrderPaymentListView(APIView):
-    """Lista los pagos de un pedido. Accesible para el propietario o admin."""
-
-    permission_classes = [IsAuthenticated]
-
-    def get(self, request, order_id):
-        order = get_order_by_id(str(order_id))
-        if not order:
-            return error_response("Order not found", status_code=status.HTTP_404_NOT_FOUND)
-        if not is_owner_or_admin(request, order):
-            return error_response("Permission denied", status_code=status.HTTP_403_FORBIDDEN)
-        payments = selectors.get_payments_for_order(order_id)
-        serializer = PaymentSerializer(payments, many=True, context={"request": request})
-        return success_response(
-            data={"count": payments.count(), "results": serializer.data},
-            message="Payments retrieved",
-        )
 
 
-class PaymentDetailView(APIView):
-    """Detalle de un pago específico."""
-
-    permission_classes = [IsAuthenticated]
-
-    def get(self, request, payment_id):
-        payment = selectors.get_payment_by_id(payment_id)
-        if not payment:
-            return error_response("Payment not found", status_code=status.HTTP_404_NOT_FOUND)
-        if not is_owner_or_admin(request, payment):
-            return error_response("Permission denied", status_code=status.HTTP_403_FORBIDDEN)
-        serializer = PaymentSerializer(payment, context={"request": request})
-        return success_response(data=serializer.data, message="Payment retrieved")
 
 
-class PaymentProofView(APIView):
-    """
-    Asocia un comprobante de pago.
-    Acepta multipart/form-data con campo 'file' (imagen o PDF)
-    o JSON con campo 'file_url' (URL de storage externo como Cloudinary).
-    """
-
-    permission_classes = [IsAuthenticated]
-    parser_classes = [MultiPartParser, FormParser]
-
-    def post(self, request, payment_id):
-        from django.conf import settings as django_settings
-        from django.core.files.storage import default_storage
-
-        payment = selectors.get_payment_by_id(str(payment_id))
-        if not payment:
-            return error_response("Payment not found", status_code=status.HTTP_404_NOT_FOUND)
-        if not is_owner_or_admin(request, payment):
-            return error_response("Permission denied", status_code=status.HTTP_403_FORBIDDEN)
-
-        uploaded_file = request.FILES.get("file")
-        if not uploaded_file:
-            return error_response(
-                "Se requiere un archivo de comprobante.",
-                status_code=status.HTTP_400_BAD_REQUEST,
-            )
-
-        allowed_extensions = {".jpg", ".jpeg", ".png", ".webp", ".pdf"}
-        error = validate_upload(uploaded_file, allowed_extensions, max_size_bytes=10 * 1024 * 1024)
-        if error:
-            return error_response(error, status_code=status.HTTP_400_BAD_REQUEST)
-
-        ext = os.path.splitext(uploaded_file.name)[1].lower()
-        save_path = default_storage.save(
-            f"proofs/{payment_id}{ext}",
-            uploaded_file,
-        )
-        file_url = request.build_absolute_uri(django_settings.MEDIA_URL + save_path)
-
-        try:
-            services.PaymentService.upload_proof(
-                payment_id=str(payment_id),
-                file_url=file_url,
-                user=request.user,
-            )
-        except ValueError as e:
-            default_storage.delete(save_path)
-            return error_response(str(e), status_code=status.HTTP_400_BAD_REQUEST)
-
-        return success_response(data={"file_url": file_url}, message="Payment proof uploaded")
 
 
 # --- Vistas administrativas ---
@@ -235,6 +153,30 @@ class AdminRejectPaymentView(APIView):
             return error_response(str(e), status_code=status.HTTP_400_BAD_REQUEST)
 
         return success_response(data={}, message="Payment rejected")
+
+
+class AdminOtherPendingPaymentsView(APIView):
+    """
+    Otros pedidos del mismo cliente con pago pendiente — para sugerir al
+    admin, al confirmar un pago manual, si podría tratarse de la misma
+    transferencia combinada. Solo administradores.
+    """
+
+    permission_classes = [IsAuthenticated, IsAdmin]
+
+    def get(self, request, order_id):
+        order = get_order_by_id(str(order_id))
+        if not order:
+            return error_response("Order not found", status_code=status.HTTP_404_NOT_FOUND)
+
+        payments = selectors.get_other_pending_payments_for_customer(
+            customer_id=str(order.customer_id), exclude_order_id=str(order_id)
+        )
+        serializer = OtherPendingPaymentSerializer(payments, many=True)
+        return success_response(
+            data={"count": payments.count(), "results": serializer.data},
+            message="Other pending payments retrieved",
+        )
 
 
 class AdminManualConfirmationView(APIView):

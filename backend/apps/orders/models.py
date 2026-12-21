@@ -237,6 +237,7 @@ class EventType(models.TextChoices):
     REFUND_PROCESSED = "REFUND_PROCESSED", "Refund Processed"
     ORDER_CANCELLED = "ORDER_CANCELLED", "Order Cancelled"
     DEPOSIT_REMINDER = "DEPOSIT_REMINDER", "Deposit Reminder"
+    BALANCE_OVERDUE_NOTIFIED = "BALANCE_OVERDUE_NOTIFIED", "Balance Overdue Notified"
 
 
 class OrderEvent(models.Model):
@@ -293,6 +294,14 @@ class OrderEvent(models.Model):
                 fields=["order", "event_type"],
                 condition=models.Q(event_type=EventType.DEPOSIT_REMINDER),
                 name="unique_deposit_reminder_per_order",
+            ),
+            # Mismo criterio que el anticipo: evita avisar al admin dos veces
+            # sobre el mismo saldo vencido cuando el scheduler corre en más
+            # de un worker de gunicorn a la vez.
+            models.UniqueConstraint(
+                fields=["order", "event_type"],
+                condition=models.Q(event_type=EventType.BALANCE_OVERDUE_NOTIFIED),
+                name="unique_balance_overdue_notified_per_order",
             ),
         ]
 

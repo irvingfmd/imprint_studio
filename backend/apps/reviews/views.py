@@ -52,7 +52,7 @@ class OrderReviewView(APIView):
         try:
             review = services.ReviewService.create_review(
                 order=order,
-                customer=request.user,
+                user=request.user,
                 rating=serializer.validated_data["rating"],
                 comment=serializer.validated_data.get("comment", ""),
             )

@@ -6,29 +6,8 @@ from decimal import Decimal
 
 from rest_framework import serializers
 
-from .models import Shipment, ShippingAddress
 
 
-class ShippingAddressSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = ShippingAddress
-        fields = [
-            "id",
-            "address_name",
-            "street",
-            "external_number",
-            "internal_number",
-            "neighborhood",
-            "postal_code",
-            "city",
-            "state",
-            "country",
-            "references",
-            "is_default",
-            "created_at",
-            "updated_at",
-        ]
-        read_only_fields = ["id", "created_at", "updated_at"]
 
 
 class ShippingAddressCreateSerializer(serializers.Serializer):
@@ -45,21 +24,6 @@ class ShippingAddressCreateSerializer(serializers.Serializer):
     is_default = serializers.BooleanField(required=False, default=False)
 
 
-class ShipmentSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = Shipment
-        fields = [
-            "id",
-            "order_id",
-            "carrier_name",
-            "tracking_number",
-            "shipping_cost",
-            "shipped_at",
-            "delivered_at",
-            "shipping_notes",
-            "created_at",
-            "updated_at",
-        ]
 
 
 class CreateShipmentSerializer(serializers.Serializer):

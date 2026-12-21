@@ -14,8 +14,6 @@ def get_review_for_order(order_id: str) -> Review | None:
         return None
 
 
-def get_reviews_for_customer(customer_id: str) -> QuerySet:
-    return Review.objects.filter(customer_id=customer_id).order_by("-created_at")
 
 
 def get_all_reviews() -> QuerySet:

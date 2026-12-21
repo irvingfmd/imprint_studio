@@ -7,118 +7,68 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 
 from apps.orders.selectors import get_order_by_id
-from core.permissions import IsAdmin, is_owner_or_admin
+from core.permissions import IsAdmin
 from core.responses import created_response, error_response, success_response
 
 from . import selectors, services
 from .serializers import (
     CreateShipmentSerializer,
-    ShipmentSerializer,
     ShippingAddressCreateSerializer,
-    ShippingAddressSerializer,
 )
 
 # --- Vistas de direcciones de envío (clientes) ---
 
 
-class ShippingAddressListCreateView(APIView):
-    """Lista las direcciones del cliente o crea una nueva."""
 
-    permission_classes = [IsAuthenticated]
 
-    def get(self, request):
-        addresses = selectors.get_addresses_for_user(request.user.id)
-        serializer = ShippingAddressSerializer(addresses, many=True)
-        return success_response(
-            data={"count": addresses.count(), "results": serializer.data},
-            message="Addresses retrieved",
-        )
 
-    def post(self, request):
+
+
+
+# --- Vistas administrativas ---
+
+
+class AdminSetShippingAddressView(APIView):
+    """
+    Captura la dirección de envío de un pedido a nombre del cliente — ningún
+    cliente inicia sesión en el sitio (decisión 2026-10-16), así que el
+    admin la escribe después de que el cliente se la da por WhatsApp. Crea
+    la dirección para el cliente dueño del pedido (no para el admin) y la
+    asigna al pedido en un solo paso — mismo servicio que ya usaba el
+    cliente para sí mismo, sin tocar su lógica.
+    """
+
+    permission_classes = [IsAuthenticated, IsAdmin]
+
+    def post(self, request, order_id):
+        order = get_order_by_id(str(order_id))
+        if not order:
+            return error_response("Order not found", status_code=status.HTTP_404_NOT_FOUND)
+
         serializer = ShippingAddressCreateSerializer(data=request.data)
         if not serializer.is_valid():
             return error_response("Validation error", errors=serializer.errors)
 
         address = services.ShippingAddressService.create_address(
-            user=request.user,
+            user=order.customer,
             data=serializer.validated_data,
         )
-        return created_response(
-            data={"id": str(address.id)},
-            message="Address created",
-        )
 
-
-class ShippingAddressDetailView(APIView):
-    """Detalle, actualización o eliminación de una dirección."""
-
-    permission_classes = [IsAuthenticated]
-
-    def _get_address_or_404(self, address_id, user):
-        address = selectors.get_address_by_id(str(address_id))
-        if not address:
-            return None, error_response("Address not found", status_code=status.HTTP_404_NOT_FOUND)
-        if address.user_id != user.id and not user.is_admin:
-            return None, error_response("Permission denied", status_code=status.HTTP_403_FORBIDDEN)
-        return address, None
-
-    def get(self, request, address_id):
-        address, err = self._get_address_or_404(address_id, request.user)
-        if err:
-            return err
-        serializer = ShippingAddressSerializer(address)
-        return success_response(data=serializer.data, message="Address retrieved")
-
-    def put(self, request, address_id):
-        address, err = self._get_address_or_404(address_id, request.user)
-        if err:
-            return err
-
-        serializer = ShippingAddressCreateSerializer(data=request.data)
-        if not serializer.is_valid():
-            return error_response("Validation error", errors=serializer.errors)
+        from apps.orders import services as order_services
 
         try:
-            address = services.ShippingAddressService.update_address(
-                address=address,
-                user=request.user,
-                data=serializer.validated_data,
+            order_services.OrderService.assign_shipping_address(
+                order=order,
+                address_id=str(address.id),
+                user=order.customer,
             )
         except ValueError as e:
             return error_response(str(e), status_code=status.HTTP_400_BAD_REQUEST)
 
-        serializer = ShippingAddressSerializer(address)
-        return success_response(data=serializer.data, message="Address updated")
-
-    def delete(self, request, address_id):
-        address, err = self._get_address_or_404(address_id, request.user)
-        if err:
-            return err
-
-        try:
-            services.ShippingAddressService.delete_address(address=address, user=request.user)
-        except ValueError as e:
-            return error_response(str(e), status_code=status.HTTP_400_BAD_REQUEST)
-
-        return success_response(data={}, message="Address deleted")
-
-
-class ShipmentDetailView(APIView):
-    """Detalle de un envío. Accesible para el propietario del pedido o admin."""
-
-    permission_classes = [IsAuthenticated]
-
-    def get(self, request, shipment_id):
-        shipment = selectors.get_shipment_by_id(str(shipment_id))
-        if not shipment:
-            return error_response("Shipment not found", status_code=status.HTTP_404_NOT_FOUND)
-        if not is_owner_or_admin(request, shipment):
-            return error_response("Permission denied", status_code=status.HTTP_403_FORBIDDEN)
-        serializer = ShipmentSerializer(shipment)
-        return success_response(data=serializer.data, message="Shipment retrieved")
-
-
-# --- Vistas administrativas ---
+        return created_response(
+            data={"id": str(address.id)},
+            message="Shipping address created and assigned",
+        )
 
 
 class AdminCreateShipmentView(APIView):

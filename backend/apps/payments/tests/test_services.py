@@ -46,52 +46,6 @@ def _make_payment(order, ptype=PaymentType.DEPOSIT, pstatus=PaymentStatus.PENDIN
     )
 
 
-@pytest.mark.django_db
-class TestUploadProof:
-    def test_uploads_proof_to_pending_payment(self, customer):
-        """Caso 32: comprobante almacenado."""
-        order = _make_order(customer)
-        payment = _make_payment(order)
-        result = PaymentService.upload_proof(
-            payment_id=str(payment.id),
-            file_url="https://cdn.example.com/comprobante.pdf",
-            user=customer,
-        )
-        result.refresh_from_db()
-        assert result.proof_file_url == "https://cdn.example.com/comprobante.pdf"
-
-    def test_creates_payment_proof_uploaded_event(self, customer):
-        order = _make_order(customer)
-        payment = _make_payment(order)
-        PaymentService.upload_proof(
-            payment_id=str(payment.id),
-            file_url="https://cdn.example.com/comp.jpg",
-            user=customer,
-        )
-        assert OrderEvent.objects.filter(
-            order=order,
-            event_type=EventType.PAYMENT_PROOF_UPLOADED,
-        ).exists()
-
-    def test_nonexistent_payment_raises_error(self):
-        import uuid
-
-        with pytest.raises(ValueError, match="no encontrado"):
-            PaymentService.upload_proof(
-                payment_id=str(uuid.uuid4()),
-                file_url="https://cdn.example.com/x.pdf",
-                user=None,
-            )
-
-    def test_already_confirmed_payment_raises_error(self, customer):
-        order = _make_order(customer)
-        payment = _make_payment(order, pstatus=PaymentStatus.CONFIRMED)
-        with pytest.raises(ValueError, match="PENDING"):
-            PaymentService.upload_proof(
-                payment_id=str(payment.id),
-                file_url="https://cdn.example.com/x.pdf",
-                user=customer,
-            )
 
 
 @pytest.mark.django_db

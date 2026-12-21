@@ -170,3 +170,99 @@ class TestOrderServiceUploadFile:
         )
         event = OrderEvent.objects.get(order=order, event_type=EventType.FILE_UPLOADED)
         assert event.metadata["filename"] == "comprobante.pdf"
+
+
+@pytest.mark.django_db
+class TestOrderServiceDelete:
+    def test_delete_order_marks_is_deleted(self, customer):
+        order = OrderService.create_order(customer, _base_data())
+        OrderService.delete_order(order)
+        order.refresh_from_db()
+        assert order.is_deleted is True
+        assert order.deleted_at is not None
+
+    def test_delete_already_deleted_order_raises(self, customer):
+        order = OrderService.create_order(customer, _base_data())
+        OrderService.delete_order(order)
+        with pytest.raises(ValueError, match="ya está eliminado"):
+            OrderService.delete_order(order)
+
+    def test_delete_order_with_confirmed_payment_raises(self, customer):
+        from decimal import Decimal
+
+        from apps.payments.models import Payment, PaymentMethod, PaymentStatus, PaymentType
+
+        order = OrderService.create_order(customer, _base_data())
+        Payment.objects.create(
+            order=order,
+            amount=Decimal("100.00"),
+            payment_type=PaymentType.DEPOSIT,
+            payment_method=PaymentMethod.BANK_TRANSFER,
+            payment_status=PaymentStatus.CONFIRMED,
+        )
+        with pytest.raises(ValueError, match="pagos confirmados"):
+            OrderService.delete_order(order)
+        order.refresh_from_db()
+        assert order.is_deleted is False
+
+    def test_delete_order_with_pending_payment_is_allowed(self, customer):
+        # Un pago PENDING (aún no confirmado) no bloquea la eliminación —
+        # solo un pago CONFIRMED representa dinero real ya recibido.
+        from decimal import Decimal
+
+        from apps.payments.models import Payment, PaymentMethod, PaymentStatus, PaymentType
+
+        order = OrderService.create_order(customer, _base_data())
+        Payment.objects.create(
+            order=order,
+            amount=Decimal("100.00"),
+            payment_type=PaymentType.DEPOSIT,
+            payment_method=PaymentMethod.BANK_TRANSFER,
+            payment_status=PaymentStatus.PENDING,
+        )
+        OrderService.delete_order(order)
+        order.refresh_from_db()
+        assert order.is_deleted is True
+
+
+@pytest.mark.django_db
+class TestOrderServiceDeleteOrders:
+    def test_delete_orders_returns_deleted_and_failed(self, customer):
+        order_ok = OrderService.create_order(customer, _base_data())
+        order_missing_id = "00000000-0000-0000-0000-000000000000"
+
+        result = OrderService.delete_orders([str(order_ok.id), order_missing_id])
+
+        assert result["deleted"] == [str(order_ok.id)]
+        assert result["failed"] == [
+            {"id": order_missing_id, "reason": "Pedido no encontrado o ya eliminado."}
+        ]
+        order_ok.refresh_from_db()
+        assert order_ok.is_deleted is True
+
+    def test_delete_orders_independent_per_order(self, customer):
+        # Un pedido bloqueado (pago confirmado) no debe impedir que los
+        # demás se eliminen — cada uno se procesa por separado.
+        from decimal import Decimal
+
+        from apps.payments.models import Payment, PaymentMethod, PaymentStatus, PaymentType
+
+        order_a = OrderService.create_order(customer, _base_data())
+        order_b = OrderService.create_order(customer, _base_data())
+        Payment.objects.create(
+            order=order_b,
+            amount=Decimal("100.00"),
+            payment_type=PaymentType.DEPOSIT,
+            payment_method=PaymentMethod.BANK_TRANSFER,
+            payment_status=PaymentStatus.CONFIRMED,
+        )
+
+        result = OrderService.delete_orders([str(order_a.id), str(order_b.id)])
+
+        assert result["deleted"] == [str(order_a.id)]
+        assert len(result["failed"]) == 1
+        assert result["failed"][0]["id"] == str(order_b.id)
+        order_a.refresh_from_db()
+        order_b.refresh_from_db()
+        assert order_a.is_deleted is True
+        assert order_b.is_deleted is False

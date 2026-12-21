@@ -7,26 +7,11 @@ Cubre: PaymentProofSerializer, ManualConfirmationSerializer,
 from apps.payments.serializers import (
     ConfirmPaymentSerializer,
     ManualConfirmationSerializer,
-    PaymentProofSerializer,
     RefundSerializer,
     RejectPaymentSerializer,
 )
 
 
-class TestPaymentProofSerializer:
-    def test_valid_url(self):
-        s = PaymentProofSerializer(data={"file_url": "https://cdn.example.com/comprobante.pdf"})
-        assert s.is_valid(), s.errors
-
-    def test_invalid_url_rejected(self):
-        s = PaymentProofSerializer(data={"file_url": "no-es-una-url"})
-        assert not s.is_valid()
-        assert "file_url" in s.errors
-
-    def test_missing_url_is_invalid(self):
-        s = PaymentProofSerializer(data={})
-        assert not s.is_valid()
-        assert "file_url" in s.errors
 
 
 class TestManualConfirmationSerializer:

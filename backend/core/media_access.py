@@ -18,7 +18,7 @@ from django.core import signing
 from django.urls import reverse
 
 _SALT = "protected-media-download"
-_MAX_AGE_SECONDS = 600  # 10 minutos — mismo criterio que el TTL del OTP
+_MAX_AGE_SECONDS = 600  # 10 minutos
 
 
 def build_file_download_url(file_url: str, request) -> str:

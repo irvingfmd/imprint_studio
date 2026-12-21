@@ -100,11 +100,22 @@ class TestCreateReview:
         resp = auth_client.post(review_url(order.id), {"rating": 4}, format="json")
         assert resp.status_code == 400
 
-    def test_cliente_ajeno_devuelve_400(self, api_client, customer, admin_user):
+    def test_cliente_ajeno_no_admin_devuelve_400(self, api_client, customer):
+        from apps.authentication.models import User
+
         order = _make_order(customer)
-        api_client.force_authenticate(user=admin_user)
+        otro = User.objects.create_user(phone="+529611099896", first_name="Otro")
+        api_client.force_authenticate(user=otro)
         resp = api_client.post(review_url(order.id), {"rating": 5}, format="json")
         assert resp.status_code == 400
+
+    def test_admin_captura_review_en_nombre_del_cliente(self, admin_client, customer):
+        # Ningún cliente inicia sesión en el sitio (decisión 2026-10-16).
+        order = _make_order(customer)
+        resp = admin_client.post(review_url(order.id), {"rating": 5, "comment": "Vía WhatsApp"}, format="json")
+        assert resp.status_code == 201
+        review = Review.objects.get(order=order)
+        assert review.customer_id == customer.id
 
     def test_sin_autenticar_devuelve_401(self, api_client, customer):
         order = _make_order(customer)

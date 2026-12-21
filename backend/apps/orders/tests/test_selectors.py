@@ -10,7 +10,6 @@ from apps.orders.selectors import (
     get_all_orders,
     get_files_for_order,
     get_order_by_id,
-    get_orders_for_customer,
 )
 from apps.orders.services import OrderService
 
@@ -27,34 +26,6 @@ def make_order(customer, **kwargs) -> Order:
     return Order.objects.create(customer=customer, **defaults)
 
 
-@pytest.mark.django_db
-class TestGetOrdersForCustomer:
-    def test_returns_only_customer_orders(self, customer, admin_user):
-        # Aislamiento: cliente solo ve sus pedidos
-        make_order(customer, title="Pedido A")
-        make_order(admin_user, title="Pedido B")
-        results = get_orders_for_customer(customer.id)
-        assert results.count() == 1
-        assert results.first().title == "Pedido A"
-
-    def test_excludes_deleted_orders(self, customer):
-        make_order(customer, is_deleted=True)
-        results = get_orders_for_customer(customer.id)
-        assert results.count() == 0
-
-    def test_returns_multiple_orders(self, customer):
-        make_order(customer, title="Pedido 1")
-        make_order(customer, title="Pedido 2")
-        make_order(customer, title="Pedido 3")
-        assert get_orders_for_customer(customer.id).count() == 3
-
-    def test_ordered_by_created_at_desc(self, customer):
-        o1 = make_order(customer, title="Primero")
-        o2 = make_order(customer, title="Segundo")
-        results = list(get_orders_for_customer(customer.id))
-        # El más reciente primero
-        assert results[0].id == o2.id
-        assert results[1].id == o1.id
 
 
 @pytest.mark.django_db

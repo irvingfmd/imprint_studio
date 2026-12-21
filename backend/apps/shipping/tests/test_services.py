@@ -7,7 +7,6 @@ from decimal import Decimal
 
 import pytest
 
-from apps.authentication.models import User
 from apps.orders.models import (
     EventType,
     Order,
@@ -108,52 +107,8 @@ class TestShippingAddressServiceCreate:
         assert addr1.is_default is True
 
 
-@pytest.mark.django_db
-class TestShippingAddressServiceUpdate:
-    def test_actualiza_campos(self, customer):
-        addr = _make_address(customer)
-        updated = ShippingAddressService.update_address(
-            addr,
-            customer,
-            {
-                "address_name": "Modificada",
-                "street": "Nuevo Blvd",
-                "external_number": "99",
-                "neighborhood": "Norte",
-                "postal_code": "29010",
-                "city": "Tuxtla",
-                "state": "Chiapas",
-            },
-        )
-        assert updated.address_name == "Modificada"
-
-    def test_usuario_ajeno_lanza_error(self, customer):
-        otro = User.objects.create_user(phone="+529611099802", first_name="Otro")
-        addr = _make_address(customer)
-        with pytest.raises(ValueError, match="permiso"):
-            ShippingAddressService.update_address(addr, otro, {"address_name": "Hack"})
-
-    def test_set_default_limpia_anterior(self, customer):
-        addr1 = _make_address(customer, is_default=True)
-        addr2 = _make_address(customer, is_default=False)
-        ShippingAddressService.update_address(addr2, customer, {"is_default": True})
-        addr1.refresh_from_db()
-        assert addr1.is_default is False
 
 
-@pytest.mark.django_db
-class TestShippingAddressServiceDelete:
-    def test_elimina_exitosamente(self, customer):
-        addr = _make_address(customer)
-        addr_id = addr.id
-        ShippingAddressService.delete_address(addr, customer)
-        assert not ShippingAddress.objects.filter(id=addr_id).exists()
-
-    def test_usuario_ajeno_lanza_error(self, customer):
-        otro = User.objects.create_user(phone="+529611099803", first_name="Otro")
-        addr = _make_address(customer)
-        with pytest.raises(ValueError, match="permiso"):
-            ShippingAddressService.delete_address(addr, otro)
 
 
 # --- ShipmentService ---

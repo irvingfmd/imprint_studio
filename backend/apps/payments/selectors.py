@@ -8,27 +8,29 @@ from django.db.models import QuerySet
 from .models import Payment, PaymentStatus
 
 
-def get_payments_for_order(order_id: str) -> QuerySet:
-    """Retorna todos los pagos no eliminados de un pedido."""
+
+
+
+
+def get_other_pending_payments_for_customer(customer_id: str, exclude_order_id: str) -> QuerySet:
+    """
+    Pagos pendientes de OTROS pedidos del mismo cliente — usado para sugerir
+    al admin, al confirmar manualmente un pago, si este cliente tiene otro
+    pedido esperando pago que podría venir en la misma transferencia.
+    """
     return (
-        Payment.objects.filter(order_id=order_id, is_deleted=False)
-        .select_related("confirmed_by")
+        Payment.objects.filter(
+            payment_status=PaymentStatus.PENDING,
+            is_deleted=False,
+            order__customer_id=customer_id,
+            order__is_deleted=False,
+        )
+        .exclude(order_id=exclude_order_id)
+        .select_related("order")
         .order_by("-created_at")
     )
 
 
-def get_payment_by_id(payment_id: str) -> Payment | None:
-    """Retorna un pago por su ID, o None si no existe o está eliminado."""
-    return Payment.objects.filter(id=payment_id, is_deleted=False).select_related("order", "confirmed_by").first()
-
-
-def get_pending_payments() -> QuerySet:
-    """Retorna todos los pagos en estado PENDING."""
-    return (
-        Payment.objects.filter(payment_status=PaymentStatus.PENDING, is_deleted=False)
-        .select_related("order", "confirmed_by")
-        .order_by("-created_at")
-    )
 
 
 def get_all_payments(

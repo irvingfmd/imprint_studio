@@ -1,37 +1,9 @@
-// Servicios de pedidos para clientes
+// Servicios de pedidos reutilizados por el panel admin — ningún cliente
+// inicia sesión en el sitio (decisión 2026-10-16), así que estas llamadas
+// las hace el admin contra los endpoints de cliente (que ya permiten admin
+// vía is_owner_or_admin), nunca el propio cliente.
 import api from '@/services/api'
-import type { Order, OrderFile, OrderSummary, OrderEvent, ProductionHistoryEntry, PaginatedResponse } from '@/types'
-
-export async function listOrders(): Promise<PaginatedResponse<OrderSummary>> {
-  const { data } = await api.get('/orders/')
-  return data.data
-}
-
-export async function getOrder(orderId: string): Promise<Order> {
-  const { data } = await api.get(`/orders/${orderId}/`)
-  return data.data
-}
-
-export async function createOrder(payload: {
-  request_type: string
-  title: string
-  description: string
-  color: string
-  quantity: number
-  priority: string
-  delivery_method: string
-}): Promise<{ id: string }> {
-  const { data } = await api.post('/orders/', payload)
-  return data.data
-}
-
-export async function cancelOrder(orderId: string, reason: string): Promise<void> {
-  await api.put(`/orders/${orderId}/cancel/`, { reason })
-}
-
-export async function assignShippingAddress(orderId: string, shippingAddressId: string): Promise<void> {
-  await api.put(`/orders/${orderId}/shipping-address/`, { shipping_address_id: shippingAddressId })
-}
+import type { OrderFile, ProductionHistoryEntry, PaginatedResponse } from '@/types'
 
 export async function listOrderFiles(orderId: string): Promise<PaginatedResponse<OrderFile>> {
   const { data } = await api.get(`/orders/${orderId}/files/`)
@@ -55,18 +27,8 @@ export async function addWebModelLink(orderId: string, url: string, modelName: s
   })
 }
 
-export async function repeatOrder(orderId: string): Promise<{ id: string; status: string }> {
-  const { data } = await api.post(`/orders/${orderId}/repeat/`)
-  return data.data
-}
-
 export async function listProductionHistory(orderId: string): Promise<PaginatedResponse<ProductionHistoryEntry>> {
   const { data } = await api.get(`/orders/${orderId}/production-history/`)
-  return data.data
-}
-
-export async function listOrderEvents(orderId: string): Promise<PaginatedResponse<OrderEvent>> {
-  const { data } = await api.get(`/orders/${orderId}/events/`)
   return data.data
 }
 

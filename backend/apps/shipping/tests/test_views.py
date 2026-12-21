@@ -13,7 +13,6 @@ from decimal import Decimal
 
 import pytest
 
-from apps.authentication.models import User
 from apps.orders.models import Order, OrderPaymentStatus, OrderStatus, RequestType
 from apps.shipping.models import Shipment, ShippingAddress
 
@@ -34,6 +33,10 @@ def shipment_url(shipment_id):
 
 def admin_create_shipment_url(order_id):
     return f"/api/v1/admin/orders/{order_id}/shipment/"
+
+
+def admin_set_shipping_address_url(order_id):
+    return f"/api/v1/admin/orders/{order_id}/shipping-address/"
 
 
 def admin_delivered_url(shipment_id):
@@ -90,141 +93,16 @@ def _make_order(customer, status=OrderStatus.RECEIVED, payment_status=None) -> O
 # --- GET/POST /api/v1/shipping-addresses/ ---
 
 
-@pytest.mark.django_db
-class TestShippingAddressListCreateView:
-    def test_sin_token_devuelve_401(self, api_client):
-        resp = api_client.get(addresses_url())
-        assert resp.status_code == 401
-
-    def test_cliente_ve_sus_direcciones(self, auth_client, customer):
-        _make_address(customer)
-        resp = auth_client.get(addresses_url())
-        assert resp.status_code == 200
-        assert resp.data["data"]["count"] == 1
-
-    def test_no_ve_direcciones_de_otros(self, auth_client):
-        otro = User.objects.create_user(phone="+529611099851", first_name="Otro")
-        _make_address(otro)
-        resp = auth_client.get(addresses_url())
-        assert resp.status_code == 200
-        assert resp.data["data"]["count"] == 0
-
-    def test_crea_direccion_valida(self, auth_client):
-        resp = auth_client.post(addresses_url(), _valid_address_data(), format="json")
-        assert resp.status_code == 201
-        assert "id" in resp.data["data"]
-
-    def test_crea_sin_campo_requerido_devuelve_400(self, auth_client):
-        data = _valid_address_data()
-        del data["street"]
-        resp = auth_client.post(addresses_url(), data, format="json")
-        assert resp.status_code == 400
-
-    def test_sin_token_post_devuelve_401(self, api_client):
-        resp = api_client.post(addresses_url(), _valid_address_data(), format="json")
-        assert resp.status_code == 401
 
 
 # --- GET/PUT/DELETE /api/v1/shipping-addresses/{address_id}/ ---
 
 
-@pytest.mark.django_db
-class TestShippingAddressDetailView:
-    def test_sin_token_devuelve_401(self, api_client, customer):
-        addr = _make_address(customer)
-        resp = api_client.get(address_detail_url(addr.id))
-        assert resp.status_code == 401
-
-    def test_propietario_ve_detalle(self, auth_client, customer):
-        addr = _make_address(customer)
-        resp = auth_client.get(address_detail_url(addr.id))
-        assert resp.status_code == 200
-        assert str(addr.id) in str(resp.data["data"]["id"])
-
-    def test_usuario_ajeno_recibe_403(self, api_client, customer):
-        otro = User.objects.create_user(phone="+529611099852", first_name="Otro")
-        addr = _make_address(otro)
-        api_client.force_authenticate(user=customer)
-        resp = api_client.get(address_detail_url(addr.id))
-        assert resp.status_code == 403
-
-    def test_direccion_inexistente_devuelve_404(self, auth_client):
-        import uuid
-
-        resp = auth_client.get(address_detail_url(uuid.uuid4()))
-        assert resp.status_code == 404
-
-    def test_admin_ve_direccion_de_cualquier_usuario(self, admin_client, customer):
-        addr = _make_address(customer)
-        resp = admin_client.get(address_detail_url(addr.id))
-        assert resp.status_code == 200
-
-    def test_propietario_actualiza_direccion(self, auth_client, customer):
-        addr = _make_address(customer)
-        data = _valid_address_data(address_name="Trabajo")
-        resp = auth_client.put(address_detail_url(addr.id), data, format="json")
-        assert resp.status_code == 200
-        addr.refresh_from_db()
-        assert addr.address_name == "Trabajo"
-
-    def test_actualizacion_campo_invalido_devuelve_400(self, auth_client, customer):
-        addr = _make_address(customer)
-        # Falta street (campo requerido)
-        data = {"address_name": "x"}
-        resp = auth_client.put(address_detail_url(addr.id), data, format="json")
-        assert resp.status_code == 400
-
-    def test_propietario_elimina_direccion(self, auth_client, customer):
-        addr = _make_address(customer)
-        resp = auth_client.delete(address_detail_url(addr.id))
-        assert resp.status_code == 200
-        assert not ShippingAddress.objects.filter(id=addr.id).exists()
-
-    def test_usuario_ajeno_no_puede_eliminar(self, api_client, customer):
-        otro = User.objects.create_user(phone="+529611099853", first_name="Otro")
-        addr = _make_address(otro)
-        api_client.force_authenticate(user=customer)
-        resp = api_client.delete(address_detail_url(addr.id))
-        assert resp.status_code == 403
 
 
 # --- GET /api/v1/shipments/{shipment_id}/ ---
 
 
-@pytest.mark.django_db
-class TestShipmentDetailView:
-    def test_sin_token_devuelve_401(self, api_client, customer):
-        order = _make_order(customer)
-        shipment = Shipment.objects.create(order=order)
-        resp = api_client.get(shipment_url(shipment.id))
-        assert resp.status_code == 401
-
-    def test_propietario_ve_su_envio(self, auth_client, customer):
-        order = _make_order(customer)
-        shipment = Shipment.objects.create(order=order)
-        resp = auth_client.get(shipment_url(shipment.id))
-        assert resp.status_code == 200
-        assert str(shipment.id) in str(resp.data["data"]["id"])
-
-    def test_usuario_ajeno_recibe_403(self, api_client, customer):
-        otro = User.objects.create_user(phone="+529611099854", first_name="Otro")
-        order = _make_order(otro)
-        shipment = Shipment.objects.create(order=order)
-        api_client.force_authenticate(user=customer)
-        resp = api_client.get(shipment_url(shipment.id))
-        assert resp.status_code == 403
-
-    def test_shipment_inexistente_devuelve_404(self, auth_client):
-        import uuid
-
-        resp = auth_client.get(shipment_url(uuid.uuid4()))
-        assert resp.status_code == 404
-
-    def test_admin_ve_cualquier_envio(self, admin_client, customer):
-        order = _make_order(customer)
-        shipment = Shipment.objects.create(order=order)
-        resp = admin_client.get(shipment_url(shipment.id))
-        assert resp.status_code == 200
 
 
 # --- POST /api/v1/admin/orders/{order_id}/shipment/ ---
@@ -280,6 +158,44 @@ class TestAdminCreateShipmentView:
         order = _make_order(customer)
         resp = admin_client.post(admin_create_shipment_url(order.id), {}, format="json")
         assert resp.status_code == 201
+
+
+# --- POST /api/v1/admin/orders/{order_id}/shipping-address/ ---
+
+
+@pytest.mark.django_db
+class TestAdminSetShippingAddressView:
+    def test_sin_token_devuelve_401(self, api_client, customer):
+        order = _make_order(customer)
+        resp = api_client.post(admin_set_shipping_address_url(order.id), {})
+        assert resp.status_code == 401
+
+    def test_cliente_devuelve_403(self, auth_client, customer):
+        order = _make_order(customer)
+        resp = auth_client.post(admin_set_shipping_address_url(order.id), _valid_address_data(), format="json")
+        assert resp.status_code == 403
+
+    def test_pedido_inexistente_devuelve_404(self, admin_client):
+        import uuid
+
+        resp = admin_client.post(admin_set_shipping_address_url(uuid.uuid4()), _valid_address_data(), format="json")
+        assert resp.status_code == 404
+
+    def test_admin_crea_y_asigna_direccion_al_cliente_dueno(self, admin_client, customer):
+        order = _make_order(customer)
+        resp = admin_client.post(admin_set_shipping_address_url(order.id), _valid_address_data(), format="json")
+        assert resp.status_code == 201
+
+        address = ShippingAddress.objects.get(id=resp.data["data"]["id"])
+        assert address.user_id == customer.id
+
+        order.refresh_from_db()
+        assert order.shipping_address_id == address.id
+
+    def test_campos_faltantes_devuelve_400(self, admin_client, customer):
+        order = _make_order(customer)
+        resp = admin_client.post(admin_set_shipping_address_url(order.id), {"address_name": "Casa"}, format="json")
+        assert resp.status_code == 400
 
 
 # --- PUT /api/v1/admin/shipments/{shipment_id}/delivered/ ---

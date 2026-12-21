@@ -9,7 +9,6 @@ from django.utils import timezone
 from apps.notifications.services import NotificationService
 from apps.orders.models import EventType, Order, OrderEvent, OrderPaymentStatus, OrderStatus
 
-from . import selectors
 from .models import Payment, PaymentMethod, PaymentStatus, PaymentType
 
 
@@ -44,28 +43,6 @@ def _advance_order_status_if_fully_paid(order: Order, new_payment_status: str | 
 
 
 class PaymentService:
-    @staticmethod
-    @transaction.atomic
-    def upload_proof(payment_id: str, file_url: str, user) -> Payment:
-        """Asocia un comprobante de pago a un pago pendiente."""
-        payment = selectors.get_payment_by_id(payment_id)
-        if not payment:
-            raise ValueError("Pago no encontrado.")
-        if payment.payment_status != PaymentStatus.PENDING:
-            raise ValueError("Solo se puede subir comprobante a pagos en estado PENDING.")
-
-        payment.proof_file_url = file_url
-        payment.save(update_fields=["proof_file_url"])
-
-        OrderEvent.objects.create(
-            order=payment.order,
-            event_type=EventType.PAYMENT_PROOF_UPLOADED,
-            event_description=f"Comprobante subido para pago {payment.id}.",
-            metadata={"payment_id": str(payment.id)},
-            created_by=user,
-        )
-
-        return payment
 
     @staticmethod
     @transaction.atomic

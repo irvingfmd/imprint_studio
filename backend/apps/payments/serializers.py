@@ -47,10 +47,23 @@ class PaymentSerializer(serializers.ModelSerializer):
         return build_file_download_url(obj.proof_file_url, request)
 
 
-class PaymentProofSerializer(serializers.Serializer):
-    """Recibe la URL del comprobante ya almacenado en el storage externo."""
+class OtherPendingPaymentSerializer(serializers.ModelSerializer):
+    """
+    Pago pendiente de otro pedido del mismo cliente — para la sugerencia de
+    "transferencia combinada" al confirmar un pago manual (ver
+    AdminOtherPendingPaymentsView). Solo lo mínimo para armar la sugerencia,
+    nada de datos sensibles del pago.
+    """
 
-    file_url = serializers.URLField()
+    order_id = serializers.UUIDField(source="order.id", read_only=True)
+    order_title = serializers.CharField(source="order.title", read_only=True)
+
+    class Meta:
+        model = Payment
+        fields = ["id", "order_id", "order_title", "amount"]
+        read_only_fields = fields
+
+
 
 
 class ManualConfirmationSerializer(serializers.Serializer):

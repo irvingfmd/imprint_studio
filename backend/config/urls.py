@@ -1,5 +1,5 @@
 """
-URLs principales de Imprint Studio.
+URLs principales de Tonko.
 
 Todas las rutas de la API viven bajo /api/v1/
 """
