@@ -11,26 +11,15 @@ from core.responses import created_response, error_response, success_response
 
 from . import selectors, services
 from .serializers import (
+    BulkDeleteMaterialsSerializer,
     CreateUpdateMaterialSerializer,
+    MaterialPriceHistorySerializer,
     MaterialSerializer,
-    PublicMaterialSerializer,
     ToggleColorStockSerializer,
     ToggleMaterialStockSerializer,
 )
 
 
-class PublicMaterialListView(APIView):
-    """Lista materiales activos con colores disponibles. Público autenticado."""
-
-    permission_classes = [IsAuthenticated]
-
-    def get(self, request):
-        materials = selectors.get_all_materials(active_only=True)
-        serializer = PublicMaterialSerializer(materials, many=True)
-        return success_response(
-            data={"count": materials.count(), "results": serializer.data},
-            message="Materials retrieved",
-        )
 
 
 class AdminMaterialListCreateView(APIView):
@@ -53,7 +42,7 @@ class AdminMaterialListCreateView(APIView):
         if not serializer.is_valid():
             return error_response("Validation error", errors=serializer.errors)
 
-        material = services.MaterialService.create_material(serializer.validated_data)
+        material = services.MaterialService.create_material(serializer.validated_data, changed_by=request.user)
         return created_response(
             data=MaterialSerializer(material).data,
             message="Material created",
@@ -80,7 +69,7 @@ class AdminMaterialDetailView(APIView):
         if not serializer.is_valid():
             return error_response("Validation error", errors=serializer.errors)
 
-        material = services.MaterialService.update_material(material, serializer.validated_data)
+        material = services.MaterialService.update_material(material, serializer.validated_data, changed_by=request.user)
         return success_response(data=MaterialSerializer(material).data, message="Material updated")
 
     def delete(self, request, material_id):
@@ -89,6 +78,22 @@ class AdminMaterialDetailView(APIView):
             return error_response("Material not found", status_code=status.HTTP_404_NOT_FOUND)
         material.delete()
         return success_response(data={}, message="Material deleted")
+
+
+class AdminBulkDeleteMaterialsView(APIView):
+    """Elimina varios materiales a la vez. Solo admin."""
+
+    permission_classes = [IsAuthenticated, IsAdmin]
+
+    def post(self, request):
+        serializer = BulkDeleteMaterialsSerializer(data=request.data)
+        if not serializer.is_valid():
+            return error_response("Validation error", errors=serializer.errors)
+
+        result = services.MaterialService.delete_materials(
+            [str(material_id) for material_id in serializer.validated_data["material_ids"]]
+        )
+        return success_response(data=result, message="Bulk delete processed")
 
 
 class AdminMaterialStockView(APIView):
@@ -133,3 +138,21 @@ class AdminMaterialColorStockView(APIView):
             return error_response(str(e), status_code=status.HTTP_400_BAD_REQUEST)
 
         return success_response(data=MaterialSerializer(material).data, message="Color stock updated")
+
+
+class AdminMaterialPriceHistoryView(APIView):
+    """Historial de cambios de price_per_kg de un material. Solo lectura, admin."""
+
+    permission_classes = [IsAuthenticated, IsAdmin]
+
+    def get(self, request, material_id):
+        material = selectors.get_material_by_id(str(material_id))
+        if not material:
+            return error_response("Material not found", status_code=status.HTTP_404_NOT_FOUND)
+
+        history = selectors.get_price_history(str(material_id))
+        serializer = MaterialPriceHistorySerializer(history, many=True)
+        return success_response(
+            data={"count": history.count(), "results": serializer.data},
+            message="Price history retrieved",
+        )

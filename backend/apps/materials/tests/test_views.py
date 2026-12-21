@@ -8,7 +8,6 @@ from apps.materials.models import Material, MaterialType
 
 
 ADMIN_URL = "/api/v1/admin/materials/"
-PUBLIC_URL = "/api/v1/materials/"
 
 
 def admin_detail_url(pk):
@@ -43,18 +42,6 @@ def _make_material(
 # PublicMaterialListView
 # ──────────────────────────────────────────────
 
-@pytest.mark.django_db
-class TestPublicMaterialListView:
-    def test_lista_materiales_activos(self, auth_client):
-        _make_material(is_active=True)
-        _make_material(name="Inactivo", is_active=False)
-        resp = auth_client.get(PUBLIC_URL)
-        assert resp.status_code == 200
-        assert resp.data["data"]["count"] == 1
-
-    def test_sin_autenticar_devuelve_401(self, api_client):
-        resp = api_client.get(PUBLIC_URL)
-        assert resp.status_code == 401
 
 
 # ──────────────────────────────────────────────
@@ -136,6 +123,42 @@ class TestAdminMaterialDetailView:
 
 
 # ──────────────────────────────────────────────
+# AdminBulkDeleteMaterialsView
+# ──────────────────────────────────────────────
+
+BULK_DELETE_URL = "/api/v1/admin/materials/bulk-delete/"
+
+
+@pytest.mark.django_db
+class TestAdminBulkDeleteMaterialsView:
+    def test_elimina_varios_materiales_a_la_vez(self, admin_client):
+        m1 = _make_material(name="Uno")
+        m2 = _make_material(name="Dos")
+        resp = admin_client.post(BULK_DELETE_URL, {"material_ids": [str(m1.id), str(m2.id)]}, format="json")
+        assert resp.status_code == 200
+        data = resp.data["data"]
+        assert set(data["deleted"]) == {str(m1.id), str(m2.id)}
+        assert data["failed"] == []
+        assert not Material.objects.filter(id__in=[m1.id, m2.id]).exists()
+
+    def test_id_inexistente_se_reporta_como_fallido(self, admin_client):
+        import uuid
+        resp = admin_client.post(BULK_DELETE_URL, {"material_ids": [str(uuid.uuid4())]}, format="json")
+        assert resp.status_code == 200
+        assert resp.data["data"]["deleted"] == []
+        assert len(resp.data["data"]["failed"]) == 1
+
+    def test_lista_vacia_devuelve_400(self, admin_client):
+        resp = admin_client.post(BULK_DELETE_URL, {"material_ids": []}, format="json")
+        assert resp.status_code == 400
+
+    def test_cliente_no_puede_usar_el_endpoint(self, auth_client):
+        m = _make_material()
+        resp = auth_client.post(BULK_DELETE_URL, {"material_ids": [str(m.id)]}, format="json")
+        assert resp.status_code == 403
+
+
+# ──────────────────────────────────────────────
 # AdminMaterialStockView
 # ──────────────────────────────────────────────
 
@@ -203,3 +226,49 @@ class TestAdminMaterialColorStockView:
         m = self._make_material_with_colors()
         resp = auth_client.patch(color_stock_url(m.id), {"name": "Negro", "in_stock": False}, format="json")
         assert resp.status_code == 403
+
+
+# ──────────────────────────────────────────────
+# AdminMaterialPriceHistoryView
+# ──────────────────────────────────────────────
+
+def price_history_url(pk):
+    return f"/api/v1/admin/materials/{pk}/price-history/"
+
+
+@pytest.mark.django_db
+class TestAdminMaterialPriceHistoryView:
+    def test_admin_ve_historial_de_precio(self, admin_client):
+        resp = admin_client.post(
+            ADMIN_URL,
+            {"name": "PLA Rojo", "material_type": "PLA", "price_per_kg": "330.00"},
+            format="json",
+        )
+        material_id = resp.data["data"]["id"]
+
+        admin_client.put(
+            admin_detail_url(material_id),
+            {"name": "PLA Rojo", "material_type": "PLA", "price_per_kg": "360.00"},
+            format="json",
+        )
+
+        resp = admin_client.get(price_history_url(material_id))
+        assert resp.status_code == 200
+        assert resp.data["data"]["count"] == 2
+        prices = [row["price_per_kg"] for row in resp.data["data"]["results"]]
+        assert "360.00" in prices and "330.00" in prices
+
+    def test_material_inexistente_devuelve_404(self, admin_client):
+        import uuid
+        resp = admin_client.get(price_history_url(uuid.uuid4()))
+        assert resp.status_code == 404
+
+    def test_cliente_no_admin_recibe_403(self, auth_client):
+        m = _make_material()
+        resp = auth_client.get(price_history_url(m.id))
+        assert resp.status_code == 403
+
+    def test_sin_token_devuelve_401(self, api_client):
+        m = _make_material()
+        resp = api_client.get(price_history_url(m.id))
+        assert resp.status_code == 401

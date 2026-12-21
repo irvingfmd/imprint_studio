@@ -4,7 +4,7 @@ from decimal import Decimal
 
 import pytest
 
-from apps.materials.models import Material, MaterialType
+from apps.materials.models import Material, MaterialPriceHistory, MaterialType
 from apps.materials.services import MaterialService
 
 
@@ -73,6 +73,42 @@ class TestUpdateMaterial:
         MaterialService.update_material(m, {"is_active": False})
         m.refresh_from_db()
         assert m.is_active is False
+
+
+@pytest.mark.django_db
+class TestMaterialPriceHistory:
+    def test_crear_material_registra_precio_inicial(self):
+        data = {"name": "PLA Rojo", "material_type": MaterialType.PLA, "price_per_kg": Decimal("330.00")}
+        m = MaterialService.create_material(data)
+        history = MaterialPriceHistory.objects.filter(material=m)
+        assert history.count() == 1
+        assert history.first().price_per_kg == Decimal("330.00")
+
+    def test_cambiar_precio_agrega_renglon_de_historial(self):
+        # _make_material crea el Material directo (sin pasar por el
+        # servicio), así que no hay renglón semilla de creación — solo el
+        # cambio de precio genera uno.
+        m = _make_material(price_per_kg=Decimal("330.00"))
+        MaterialService.update_material(m, {"price_per_kg": Decimal("360.00")})
+        history = MaterialPriceHistory.objects.filter(material=m)
+        assert history.count() == 1
+        assert history.first().price_per_kg == Decimal("360.00")
+
+    def test_actualizar_sin_cambiar_precio_no_agrega_renglon(self):
+        m = _make_material(price_per_kg=Decimal("330.00"))
+        MaterialService.update_material(m, {"name": "Nuevo nombre", "price_per_kg": Decimal("330.00")})
+        assert MaterialPriceHistory.objects.filter(material=m).count() == 0
+
+    def test_actualizar_otro_campo_sin_incluir_precio_no_agrega_renglon(self):
+        m = _make_material(price_per_kg=Decimal("330.00"))
+        MaterialService.update_material(m, {"name": "Otro nombre"})
+        assert MaterialPriceHistory.objects.filter(material=m).count() == 0
+
+    def test_registra_quien_hizo_el_cambio(self, customer):
+        m = _make_material(price_per_kg=Decimal("330.00"))
+        MaterialService.update_material(m, {"price_per_kg": Decimal("400.00")}, changed_by=customer)
+        entry = MaterialPriceHistory.objects.filter(material=m).latest("created_at")
+        assert entry.changed_by_id == customer.id
 
 
 @pytest.mark.django_db

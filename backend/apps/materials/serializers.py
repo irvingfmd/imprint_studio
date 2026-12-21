@@ -6,7 +6,7 @@ from decimal import Decimal
 
 from rest_framework import serializers
 
-from .models import Material, MaterialType
+from .models import Material, MaterialPriceHistory, MaterialType
 
 
 class ColorEntrySerializer(serializers.Serializer):
@@ -31,17 +31,6 @@ class MaterialSerializer(serializers.ModelSerializer):
         ]
 
 
-class PublicMaterialSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = Material
-        fields = [
-            "id",
-            "name",
-            "material_type",
-            "brand",
-            "available_colors",
-            "price_per_kg",
-        ]
 
 
 class CreateUpdateMaterialSerializer(serializers.Serializer):
@@ -65,3 +54,23 @@ class ToggleColorStockSerializer(serializers.Serializer):
 
 class ToggleMaterialStockSerializer(serializers.Serializer):
     in_stock = serializers.BooleanField()
+
+
+class BulkDeleteMaterialsSerializer(serializers.Serializer):
+    material_ids = serializers.ListField(
+        child=serializers.UUIDField(),
+        min_length=1,
+        max_length=200,
+    )
+
+
+class MaterialPriceHistorySerializer(serializers.ModelSerializer):
+    changed_by_name = serializers.SerializerMethodField()
+
+    class Meta:
+        model = MaterialPriceHistory
+        fields = ["id", "price_per_kg", "changed_by_name", "created_at"]
+        read_only_fields = fields
+
+    def get_changed_by_name(self, obj) -> str:
+        return obj.changed_by.first_name if obj.changed_by else ""

@@ -8,6 +8,8 @@ import uuid
 
 from django.db import models
 
+from apps.authentication.models import User
+
 
 class MaterialType(models.TextChoices):
     PLA = "PLA", "PLA"
@@ -62,3 +64,45 @@ class Material(models.Model):
     def __str__(self) -> str:
         label = f"{self.brand} {self.name}".strip() if self.brand else self.name
         return f"{label} ({self.material_type})"
+
+
+class MaterialPriceHistory(models.Model):
+    """
+    Un renglón por cada cambio de price_per_kg — permite ver cuánto costaba
+    un material antes de que el proveedor subiera el precio. Se llena
+    automáticamente desde MaterialService, nunca se edita a mano.
+    """
+
+    id = models.UUIDField(
+        primary_key=True,
+        default=uuid.uuid4,
+        editable=False,
+    )
+
+    material = models.ForeignKey(
+        Material,
+        on_delete=models.CASCADE,
+        related_name="price_history",
+    )
+
+    price_per_kg = models.DecimalField(max_digits=10, decimal_places=2)
+
+    changed_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "material_price_history"
+        ordering = ["-created_at"]
+        indexes = [
+            models.Index(fields=["material", "created_at"]),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.material_id} — ${self.price_per_kg}/kg ({self.created_at:%Y-%m-%d})"
