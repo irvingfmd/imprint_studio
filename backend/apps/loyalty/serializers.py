@@ -43,9 +43,18 @@ class CreateDiscountCodeSerializer(serializers.Serializer):
         return value.upper().strip()
 
 
-class ValidateDiscountCodeSerializer(serializers.Serializer):
-    code = serializers.CharField(max_length=50)
-    order_total = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=Decimal("0"))
+class SetDiscountCodeActiveSerializer(serializers.Serializer):
+    is_active = serializers.BooleanField()
+
+
+class BulkDeleteDiscountCodesSerializer(serializers.Serializer):
+    discount_ids = serializers.ListField(
+        child=serializers.UUIDField(),
+        min_length=1,
+        max_length=200,
+    )
+
+
 
 
 class DiscountRedemptionSerializer(serializers.ModelSerializer):

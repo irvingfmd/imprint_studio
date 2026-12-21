@@ -27,6 +27,17 @@ class DiscountCode(models.Model):
     discount_type = models.CharField(max_length=20, choices=DiscountType.choices)
     discount_value = models.DecimalField(max_digits=10, decimal_places=2)
     min_order_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    # Nulo = código genérico, cualquiera lo puede usar (cupones manuales de
+    # siempre). Con valor = código personal, solo ese cliente puede
+    # canjearlo — usado por la recompensa automática de lealtad para que un
+    # código filtrado/adivinado no lo use alguien más.
+    customer = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="personal_discount_codes",
+    )
     max_uses = models.PositiveIntegerField(null=True, blank=True)
     current_uses = models.PositiveIntegerField(default=0)
     valid_from = models.DateTimeField()

@@ -2,7 +2,6 @@
 Vistas para la app loyalty.
 """
 
-from decimal import Decimal
 
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
@@ -13,43 +12,17 @@ from core.responses import created_response, error_response, success_response
 
 from . import selectors, services
 from .serializers import (
+    BulkDeleteDiscountCodesSerializer,
     CreateDiscountCodeSerializer,
     DiscountCodeSerializer,
     DiscountRedemptionSerializer,
-    ValidateDiscountCodeSerializer,
+    SetDiscountCodeActiveSerializer,
 )
 
 
 # --- Vistas para clientes ---
 
 
-class ValidateDiscountCodeView(APIView):
-    """Valida un código de descuento sin aplicarlo."""
-
-    permission_classes = [IsAuthenticated]
-
-    def post(self, request):
-        serializer = ValidateDiscountCodeSerializer(data=request.data)
-        if not serializer.is_valid():
-            return error_response("Validation error", errors=serializer.errors)
-
-        try:
-            discount = services.DiscountService.validate_code(
-                code=serializer.validated_data["code"],
-                order_total=serializer.validated_data["order_total"],
-            )
-        except ValueError as e:
-            return error_response(str(e), status_code=status.HTTP_400_BAD_REQUEST)
-
-        return success_response(
-            data={
-                "code": discount.code,
-                "discount_type": discount.discount_type,
-                "discount_value": str(discount.discount_value),
-                "min_order_amount": str(discount.min_order_amount),
-            },
-            message="Discount code is valid",
-        )
 
 
 # --- Vistas administrativas ---
@@ -121,9 +94,45 @@ class AdminDiscountDetailView(APIView):
         if not code:
             return error_response("Discount code not found", status_code=status.HTTP_404_NOT_FOUND)
 
-        code.is_active = False
-        code.save(update_fields=["is_active", "updated_at"])
-        return success_response(data={}, message="Discount code deactivated")
+        try:
+            services.DiscountService.delete_discount_code(code)
+        except ValueError as e:
+            return error_response(str(e), status_code=status.HTTP_400_BAD_REQUEST)
+        return success_response(data={}, message="Discount code deleted")
+
+
+class AdminDiscountActiveView(APIView):
+    """Activa o desactiva un código de descuento sin eliminarlo. Solo admin."""
+
+    permission_classes = [IsAuthenticated, IsAdmin]
+
+    def patch(self, request, discount_id):
+        code = selectors.get_discount_code_by_id(str(discount_id))
+        if not code:
+            return error_response("Discount code not found", status_code=status.HTTP_404_NOT_FOUND)
+
+        serializer = SetDiscountCodeActiveSerializer(data=request.data)
+        if not serializer.is_valid():
+            return error_response("Validation error", errors=serializer.errors)
+
+        code = services.DiscountService.set_active(code, serializer.validated_data["is_active"])
+        return success_response(data=DiscountCodeSerializer(code).data, message="Discount code active status updated")
+
+
+class AdminBulkDeleteDiscountCodesView(APIView):
+    """Elimina varios códigos de descuento a la vez. Solo admin."""
+
+    permission_classes = [IsAuthenticated, IsAdmin]
+
+    def post(self, request):
+        serializer = BulkDeleteDiscountCodesSerializer(data=request.data)
+        if not serializer.is_valid():
+            return error_response("Validation error", errors=serializer.errors)
+
+        result = services.DiscountService.delete_discount_codes(
+            [str(discount_id) for discount_id in serializer.validated_data["discount_ids"]]
+        )
+        return success_response(data=result, message="Bulk delete processed")
 
 
 class AdminDiscountRedemptionsView(APIView):

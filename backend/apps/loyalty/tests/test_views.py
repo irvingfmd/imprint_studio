@@ -3,7 +3,6 @@
 from decimal import Decimal
 
 import pytest
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.loyalty.models import DiscountCode, DiscountType
@@ -34,7 +33,6 @@ def _make_code(
     )
 
 
-VALIDATE_URL = "/api/v1/discounts/validate/"
 ADMIN_LIST_URL = "/api/v1/admin/discounts/"
 
 
@@ -46,40 +44,17 @@ def redemptions_url(pk):
     return f"/api/v1/admin/discounts/{pk}/redemptions/"
 
 
+def active_url(pk):
+    return f"/api/v1/admin/discounts/{pk}/active/"
+
+
+BULK_DELETE_URL = "/api/v1/admin/discounts/bulk-delete/"
+
+
 # ──────────────────────────────────────────────
 # ValidateDiscountCodeView
 # ──────────────────────────────────────────────
 
-@pytest.mark.django_db
-class TestValidateDiscountCodeView:
-    def test_codigo_valido_devuelve_200(self, auth_client):
-        _make_code()
-        resp = auth_client.post(VALIDATE_URL, {"code": "PROMO20", "order_total": "500.00"}, format="json")
-        assert resp.status_code == 200
-        assert resp.data["data"]["code"] == "PROMO20"
-
-    def test_sin_autenticar_devuelve_401(self, api_client):
-        resp = api_client.post(VALIDATE_URL, {"code": "X", "order_total": "100.00"}, format="json")
-        assert resp.status_code == 401
-
-    def test_codigo_inexistente_devuelve_400(self, auth_client):
-        resp = auth_client.post(VALIDATE_URL, {"code": "NOEXISTE", "order_total": "500.00"}, format="json")
-        assert resp.status_code == 400
-
-    def test_monto_menor_al_minimo_devuelve_400(self, auth_client):
-        _make_code(min_order_amount=Decimal("1000.00"))
-        resp = auth_client.post(VALIDATE_URL, {"code": "PROMO20", "order_total": "500.00"}, format="json")
-        assert resp.status_code == 400
-
-    def test_sin_order_total_devuelve_400(self, auth_client):
-        _make_code()
-        resp = auth_client.post(VALIDATE_URL, {"code": "PROMO20"}, format="json")
-        assert resp.status_code == 400
-
-    def test_codigo_expirado_devuelve_400(self, auth_client):
-        _make_code(valid_until=timezone.now() - timezone.timedelta(hours=1))
-        resp = auth_client.post(VALIDATE_URL, {"code": "PROMO20", "order_total": "500.00"}, format="json")
-        assert resp.status_code == 400
 
 
 # ──────────────────────────────────────────────
@@ -139,17 +114,93 @@ class TestAdminDiscountDetailView:
         resp = admin_client.get(admin_detail_url(code.id))
         assert resp.status_code == 200
 
-    def test_delete_desactiva(self, admin_client):
+    def test_delete_elimina_sin_usos(self, admin_client):
         code = _make_code()
         resp = admin_client.delete(admin_detail_url(code.id))
         assert resp.status_code == 200
-        code.refresh_from_db()
-        assert not code.is_active
+        assert not DiscountCode.objects.filter(id=code.id).exists()
+
+    def test_delete_bloqueado_si_ya_se_uso(self, admin_client):
+        code = _make_code()
+        code.current_uses = 1
+        code.save(update_fields=["current_uses"])
+        resp = admin_client.delete(admin_detail_url(code.id))
+        assert resp.status_code == 400
+        assert DiscountCode.objects.filter(id=code.id).exists()
 
     def test_inexistente_devuelve_404(self, admin_client):
         import uuid
         resp = admin_client.get(admin_detail_url(uuid.uuid4()))
         assert resp.status_code == 404
+
+
+@pytest.mark.django_db
+class TestAdminDiscountActiveView:
+    def test_desactiva(self, admin_client):
+        code = _make_code(is_active=True)
+        resp = admin_client.patch(active_url(code.id), {"is_active": False}, format="json")
+        assert resp.status_code == 200
+        code.refresh_from_db()
+        assert not code.is_active
+
+    def test_reactiva(self, admin_client):
+        code = _make_code(is_active=False)
+        resp = admin_client.patch(active_url(code.id), {"is_active": True}, format="json")
+        assert resp.status_code == 200
+        code.refresh_from_db()
+        assert code.is_active
+
+    def test_inexistente_devuelve_404(self, admin_client):
+        import uuid
+        resp = admin_client.patch(active_url(uuid.uuid4()), {"is_active": False}, format="json")
+        assert resp.status_code == 404
+
+
+@pytest.mark.django_db
+class TestAdminBulkDeleteDiscountCodesView:
+    def test_elimina_varios_codigos_a_la_vez(self, admin_client):
+        code1 = _make_code(code="UNO")
+        code2 = _make_code(code="DOS")
+        resp = admin_client.post(
+            BULK_DELETE_URL, {"discount_ids": [str(code1.id), str(code2.id)]}, format="json"
+        )
+        assert resp.status_code == 200
+        data = resp.data["data"]
+        assert set(data["deleted"]) == {str(code1.id), str(code2.id)}
+        assert data["failed"] == []
+        assert not DiscountCode.objects.filter(id__in=[code1.id, code2.id]).exists()
+
+    def test_codigo_ya_usado_falla_los_demas_se_eliminan(self, admin_client):
+        code_ok = _make_code(code="OK")
+        code_usado = _make_code(code="USADO")
+        code_usado.current_uses = 1
+        code_usado.save(update_fields=["current_uses"])
+        resp = admin_client.post(
+            BULK_DELETE_URL, {"discount_ids": [str(code_ok.id), str(code_usado.id)]}, format="json"
+        )
+        assert resp.status_code == 200
+        data = resp.data["data"]
+        assert data["deleted"] == [str(code_ok.id)]
+        assert len(data["failed"]) == 1
+        assert data["failed"][0]["id"] == str(code_usado.id)
+        assert not DiscountCode.objects.filter(id=code_ok.id).exists()
+        assert DiscountCode.objects.filter(id=code_usado.id).exists()
+
+    def test_id_inexistente_se_reporta_como_fallido(self, admin_client):
+        import uuid
+        resp = admin_client.post(BULK_DELETE_URL, {"discount_ids": [str(uuid.uuid4())]}, format="json")
+        assert resp.status_code == 200
+        assert resp.data["data"]["deleted"] == []
+        assert len(resp.data["data"]["failed"]) == 1
+
+    def test_lista_vacia_devuelve_400(self, admin_client):
+        resp = admin_client.post(BULK_DELETE_URL, {"discount_ids": []}, format="json")
+        assert resp.status_code == 400
+
+    def test_cliente_no_puede_usar_el_endpoint(self, auth_client):
+        code = _make_code()
+        resp = auth_client.post(BULK_DELETE_URL, {"discount_ids": [str(code.id)]}, format="json")
+        assert resp.status_code == 403
 
 
 # ──────────────────────────────────────────────
