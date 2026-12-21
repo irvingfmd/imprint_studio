@@ -1,7 +1,7 @@
 <template>
   <div ref="container" class="w-full rounded-lg overflow-hidden bg-surface border border-line/20" :style="{ height: height }">
     <div v-if="loading" class="flex items-center justify-center h-full text-line text-sm">Cargando modelo 3D...</div>
-    <div v-if="error" class="flex items-center justify-center h-full text-red-400 text-xs px-4 text-center">{{ error }}</div>
+    <div v-if="error" class="flex items-center justify-center h-full text-danger text-xs px-4 text-center">{{ error }}</div>
   </div>
 </template>
 
@@ -26,6 +26,15 @@ let renderer: THREE.WebGLRenderer | null = null
 let animationId: number | null = null
 let resizeObserver: ResizeObserver | null = null
 
+// Lee el color real ya resuelto para el tema activo (claro/oscuro) en vez
+// de fijar un hex a mano — Three.js no entiende var(--color-x), así que
+// esto evita que el visor quede con los colores de una identidad visual
+// vieja la próxima vez que la paleta cambie.
+function cssColor(varName: string, fallback: string): string {
+  const value = getComputedStyle(document.documentElement).getPropertyValue(varName).trim()
+  return value || fallback
+}
+
 function init() {
   if (!container.value) return
   // Cada cambio de props.url vuelve a llamar init() — sin esto, cada
@@ -42,7 +51,7 @@ function init() {
   const height = container.value.clientHeight
 
   const scene = new THREE.Scene()
-  scene.background = new THREE.Color(0x412b6b)
+  scene.background = new THREE.Color(cssColor('--color-surface-alt', '#31434f'))
 
   const camera = new THREE.PerspectiveCamera(50, width / height, 0.1, 2000)
   camera.position.set(0, 0, 100)
@@ -69,11 +78,12 @@ function init() {
   loader.load(
     props.url,
     (geometry) => {
+      geometry.rotateX(-Math.PI / 2) // los STL vienen con Z hacia arriba; three.js usa Y hacia arriba
       geometry.computeBoundingBox()
       geometry.center()
 
       const material = new THREE.MeshPhongMaterial({
-        color: 0xf25912,
+        color: cssColor('--color-brand', '#ff9b51'),
         specular: 0x444444,
         shininess: 30,
       })
@@ -124,7 +134,7 @@ onBeforeUnmount(() => {
   }
 })
 
-watch(() => props.url, () => {
+function reinit() {
   if (renderer) {
     renderer.dispose()
     renderer.domElement.remove()
@@ -133,5 +143,7 @@ watch(() => props.url, () => {
   loading.value = true
   error.value = ''
   init()
-})
+}
+
+watch(() => props.url, reinit)
 </script>

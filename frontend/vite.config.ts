@@ -17,6 +17,11 @@ export default defineConfig({
     port: 5173,
     strictPort: true,
     proxy: {
+      // Hunyuan3D local (print-automation/tools/hunyuan3d), solo en desarrollo
+      '/hunyuan': {
+        target: 'http://127.0.0.1:8081',
+        rewrite: (path) => path.replace(/^\/hunyuan/, ''),
+      },
       '/api': {
         target: 'http://127.0.0.1:8000',
         changeOrigin: true,
