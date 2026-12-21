@@ -12,14 +12,14 @@
       :placeholder="placeholder"
       :disabled="disabled"
       :class="[
-        'w-full rounded-lg bg-surface border text-white placeholder-line/50',
+        'w-full rounded-lg bg-surface border text-fg placeholder-line/50',
         'px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand',
         'disabled:opacity-50 disabled:cursor-not-allowed transition-colors',
-        error ? 'border-red-500' : 'border-line/20 focus:border-brand',
+        error ? 'border-danger' : 'border-line/20 focus:border-brand',
       ]"
       @input="$emit('update:modelValue', ($event.target as HTMLInputElement).value)"
     />
-    <p v-if="error" class="mt-1 text-xs text-red-400">{{ error }}</p>
+    <p v-if="error" class="mt-1 text-xs text-danger">{{ error }}</p>
   </div>
 </template>
 

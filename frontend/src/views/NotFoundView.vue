@@ -1,8 +1,8 @@
 <template>
-  <div class="min-h-screen bg-cream flex items-center justify-center p-6">
+  <main class="min-h-screen bg-cream flex items-center justify-center p-6">
     <div class="text-center max-w-md">
-      <p class="text-7xl font-bold text-line/30 mb-4">404</p>
-      <h1 class="text-xl font-semibold text-white mb-2">Página no encontrada</h1>
+      <p class="text-7xl font-bold text-line/70 mb-4">404</p>
+      <h1 class="text-xl font-semibold text-fg mb-2">Página no encontrada</h1>
       <p class="text-line text-sm mb-8">La página que buscas no existe o fue movida.</p>
       <RouterLink
         to="/"
@@ -11,7 +11,7 @@
         ← Volver al inicio
       </RouterLink>
     </div>
-  </div>
+  </main>
 </template>
 
 <script setup lang="ts">

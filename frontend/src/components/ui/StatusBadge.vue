@@ -28,38 +28,38 @@ const label = computed(() => {
  * el único estado que usaba azul.
  */
 const QUOTE_COLORS: Record<string, string> = {
-  PENDING: 'bg-yellow-900/40 text-yellow-300 border border-yellow-800',
-  ACCEPTED: 'bg-green-900/40 text-green-300 border border-green-800',
-  REJECTED: 'bg-red-900/40 text-red-300 border border-red-800',
+  PENDING: 'bg-yellow-100 text-yellow-700 border border-yellow-300',
+  ACCEPTED: 'bg-green-100 text-green-700 border border-green-300',
+  REJECTED: 'bg-red-100 text-red-700 border border-red-300',
   EXPIRED: 'bg-line/10 text-line border border-line/20',
 }
 
 const PAYMENT_COLORS: Record<string, string> = {
-  PENDING: 'bg-yellow-900/40 text-yellow-300 border border-yellow-800',
-  CONFIRMED: 'bg-green-900/40 text-green-300 border border-green-800',
-  REJECTED: 'bg-red-900/40 text-red-300 border border-red-800',
+  PENDING: 'bg-yellow-100 text-yellow-700 border border-yellow-300',
+  CONFIRMED: 'bg-green-100 text-green-700 border border-green-300',
+  REJECTED: 'bg-red-100 text-red-700 border border-red-300',
   NO_PAYMENT: 'bg-line/10 text-line border border-line/20',
-  DEPOSIT_PENDING: 'bg-amber-900/40 text-amber-300 border border-amber-800',
-  DEPOSIT_PAID: 'bg-lime-900/40 text-lime-300 border border-lime-800',
-  BALANCE_PENDING: 'bg-amber-900/40 text-amber-300 border border-amber-800',
-  FULLY_PAID: 'bg-green-900/40 text-green-300 border border-green-800',
-  REFUNDED: 'bg-purple-900/40 text-purple-300 border border-purple-800',
+  DEPOSIT_PENDING: 'bg-amber-100 text-amber-700 border border-amber-300',
+  DEPOSIT_PAID: 'bg-lime-100 text-lime-700 border border-lime-300',
+  BALANCE_PENDING: 'bg-amber-100 text-amber-700 border border-amber-300',
+  FULLY_PAID: 'bg-green-100 text-green-700 border border-green-300',
+  REFUNDED: 'bg-purple-100 text-purple-700 border border-purple-300',
 }
 
 const ORDER_COLORS: Record<string, string> = {
   RECEIVED: 'bg-line/10 text-line border border-line/20',
-  PENDING_ANALYSIS: 'bg-slate-800/60 text-slate-300 border border-slate-700',
-  QUOTED: 'bg-yellow-900/40 text-yellow-300 border border-yellow-800',
-  APPROVED: 'bg-cyan-900/40 text-cyan-300 border border-cyan-800',
-  PENDING_DEPOSIT: 'bg-amber-900/40 text-amber-300 border border-amber-800',
-  DEPOSIT_PAID: 'bg-lime-900/40 text-lime-300 border border-lime-800',
-  PRINTING: 'bg-purple-900/40 text-purple-300 border border-purple-800',
-  POST_PROCESSING: 'bg-indigo-900/40 text-indigo-300 border border-indigo-800',
-  READY: 'bg-teal-900/40 text-teal-300 border border-teal-800',
-  PENDING_BALANCE: 'bg-amber-900/40 text-amber-300 border border-amber-800',
-  FULLY_PAID: 'bg-green-900/40 text-green-300 border border-green-800',
-  DELIVERED: 'bg-emerald-900/40 text-emerald-300 border border-emerald-800',
-  CANCELLED: 'bg-red-900/40 text-red-300 border border-red-800',
+  PENDING_ANALYSIS: 'bg-slate-100 text-slate-700 border border-slate-300',
+  QUOTED: 'bg-yellow-100 text-yellow-700 border border-yellow-300',
+  APPROVED: 'bg-cyan-100 text-cyan-700 border border-cyan-300',
+  PENDING_DEPOSIT: 'bg-amber-100 text-amber-700 border border-amber-300',
+  DEPOSIT_PAID: 'bg-lime-100 text-lime-700 border border-lime-300',
+  PRINTING: 'bg-purple-100 text-purple-700 border border-purple-300',
+  POST_PROCESSING: 'bg-indigo-100 text-indigo-700 border border-indigo-300',
+  READY: 'bg-teal-100 text-teal-700 border border-teal-300',
+  PENDING_BALANCE: 'bg-amber-100 text-amber-700 border border-amber-300',
+  FULLY_PAID: 'bg-green-100 text-green-700 border border-green-300',
+  DELIVERED: 'bg-emerald-100 text-emerald-700 border border-emerald-300',
+  CANCELLED: 'bg-red-100 text-red-700 border border-red-300',
 }
 
 const colorClass = computed(() => {

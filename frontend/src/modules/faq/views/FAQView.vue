@@ -22,12 +22,12 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="min-h-screen bg-cream text-white">
-    <div class="max-w-3xl mx-auto px-4 py-12">
+  <main class="min-h-screen bg-cream text-fg">
+    <div class="w-full px-4 sm:px-6 lg:px-10 py-12">
       <!-- Header -->
       <div class="text-center mb-10">
         <div class="inline-flex items-center justify-center w-12 h-12 rounded-xl bg-brand mb-4">
-          <svg class="w-7 h-7 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <svg class="w-7 h-7 text-accent-ink" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
               d="M8.228 9c.549-1.165 2.03-2 3.772-2 2.21 0 4 1.343 4 3 0 1.4-1.278 2.575-3.006 2.907-.542.104-.994.54-.994 1.093m0 3h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
           </svg>
@@ -47,7 +47,7 @@ onMounted(async () => {
       </div>
 
       <!-- Lista de FAQs -->
-      <div v-else class="space-y-3">
+      <div v-else class="grid gap-3 lg:grid-cols-2 items-start">
         <div
           v-for="faq in faqs"
           :key="faq.id"
@@ -79,11 +79,14 @@ onMounted(async () => {
       </div>
 
       <!-- Link de regreso -->
-      <div class="text-center mt-10">
-        <router-link to="/login" class="text-brand hover:text-brand/80 text-sm">
+      <div class="text-center mt-10 space-y-2">
+        <router-link to="/admin/dashboard" class="block text-brand hover:text-brand/80 text-sm">
           ← Volver al inicio
+        </router-link>
+        <router-link to="/policies" class="block text-line/70 hover:text-line text-xs">
+          Políticas y restricciones
         </router-link>
       </div>
     </div>
-  </div>
+  </main>
 </template>

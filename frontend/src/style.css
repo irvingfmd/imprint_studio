@@ -1,15 +1,36 @@
 @import "tailwindcss";
 
-/* Identidad visual Imprint Studio — ver .claude/commands/visual-identity.md */
+/*
+ * Identidad visual Tonko — fuente oficial: "Manual de identidad de marca: Tonko"
+ * (2026-11-10). Paleta: cobalto #2B4EFF, coral #FF6F61, crema #F6F0E4,
+ * tinta #17172B, lima #D4F34A (acento < 5%). Fuentes: Fredoka Bold (nombre y
+ * títulos) y Manrope (texto). Sistema en tema oscuro sobre tinta. Contraste WCAG:
+ *   crema sobre tinta → 15.5:1 · sobre superficie #232342 → 13.31:1
+ *   texto secundario #C9C6D9 sobre superficie → 9.03:1
+ *   coral sobre tinta → 6.45:1 · sobre superficie → 5.54:1 (botones y acentos)
+ * El cobalto sobre tinta da 3.05:1: no se usa como texto en el sistema.
+ */
 @theme {
-  --color-cream: #211832;       /* alias de ink — ver nota en el skill */
-  --color-ink: #211832;
-  --color-surface: #412b6b;
-  --color-surface-alt: #5c3e94;
-  --color-brand: #f25912;
-  --color-accent-ink: #211832;  /* texto sobre fondo naranja — nunca white, ver skill */
-  --color-ink-muted: #d0d0d0;
-  --color-line: #d0d0d0;
+  --font-brand: "Fredoka", ui-rounded, system-ui, sans-serif; /* nombre "TONKO" y títulos */
+  --font-sans: "Manrope", system-ui, sans-serif;
+  --color-cream: #17172b;
+  --color-ink: #17172b;
+  --color-surface: #232342;
+  --color-surface-alt: #2f2f55;
+  --color-brand: #ff6f61;
+  --color-accent-ink: #17172b; /* texto sobre fondo de marca sólido */
+  --color-line: #c9c6d9; /* texto secundario / bordes */
+  --color-fg: #f6f0e4; /* texto principal — reemplaza los antiguos text-white sueltos */
+  /*
+   * Rojo/verde/ámbar sueltos sobre el fondo de página (NO el de botones
+   * "danger" ni el de alertas con su propio fondo claro tipo
+   * bg-red-100/text-red-700, que ya son autocontenidos). Un solo tema ahora
+   * — no necesitan variar, pero se dejan como token por si un componente
+   * necesita ajustarlos centralizados a futuro.
+   */
+  --color-danger: #f87171;
+  --color-success: #4ade80;
+  --color-warning: #facc15;
 }
 
 html, body, #app {
@@ -20,17 +41,27 @@ html, body, #app {
 
 body {
   background-color: var(--color-cream);
-  color: #ffffff;
-  font-family: system-ui, -apple-system, sans-serif;
+  color: var(--color-fg);
+  font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
+  transition: background-color 0.15s ease, color 0.15s ease;
 }
 
 h1, h2, h3 {
+  font-family: var(--font-brand);
   text-transform: uppercase;
   letter-spacing: 0.02em;
-  font-weight: 800;
+  font-weight: 700;
 }
 
 * {
   box-sizing: border-box;
+}
+
+/* Foco visible para navegación con teclado (WCAG 2.4.7). Solo con teclado: el clic
+   del mouse no lo muestra. Coral sobre tinta: 6.45:1. */
+:focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: 2px;
+  border-radius: 4px;
 }

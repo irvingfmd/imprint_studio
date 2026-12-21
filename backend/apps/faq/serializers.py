@@ -23,3 +23,7 @@ class FAQCreateUpdateSerializer(serializers.Serializer):
     answer = serializers.CharField()
     display_order = serializers.IntegerField(default=0)
     is_active = serializers.BooleanField(default=True)
+
+
+
+

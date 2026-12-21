@@ -82,3 +82,5 @@ class AdminFAQDetailView(APIView):
 
         services.FAQService.delete_faq(faq)
         return success_response(data={}, message="FAQ deleted")
+
+

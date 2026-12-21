@@ -21,10 +21,10 @@ const { toasts } = useToast()
 
 function variantClass(v: string) {
   return {
-    success: 'bg-green-900/90 border-green-800 text-green-300',
-    error: 'bg-red-900/90 border-red-800 text-red-300',
-    info: 'bg-line/10 border-line/30 text-white',
-  }[v] ?? 'bg-surface border-line/20 text-white'
+    success: 'bg-green-100 border-green-300 text-green-700',
+    error: 'bg-red-100 border-red-300 text-red-700',
+    info: 'bg-line/10 border-line/30 text-fg',
+  }[v] ?? 'bg-surface border-line/20 text-fg'
 }
 
 function icon(v: string) {

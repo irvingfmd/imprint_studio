@@ -1,11 +1,11 @@
 {
-  "name": "IMPRINT Studio",
-  "short_name": "IMPRINT",
+  "name": "Tonko",
+  "short_name": "Tonko",
   "description": "Impresión 3D personalizada en Tuxtla Gutiérrez",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#111827",
-  "theme_color": "#2563EB",
+  "background_color": "#17172B",
+  "theme_color": "#17172B",
   "icons": [
     {
       "src": "/icons/icon-192.png",

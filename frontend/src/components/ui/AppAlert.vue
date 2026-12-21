@@ -15,11 +15,11 @@ const props = withDefaults(defineProps<{
 }>(), { variant: 'error' })
 
 const variantClass = computed(() => ({
-  error: 'bg-red-900/40 border border-red-800 text-red-300',
-  success: 'bg-green-900/40 border border-green-800 text-green-300',
-  warning: 'bg-yellow-900/40 border border-yellow-800 text-yellow-300',
+  error: 'bg-red-100 border border-red-300 text-red-700',
+  success: 'bg-green-100 border border-green-300 text-green-700',
+  warning: 'bg-yellow-100 border border-yellow-300 text-yellow-700',
   // "info" es neutral (no naranja: ese acento se reserva para CTA/énfasis; no azul: fuera de la paleta de marca)
-  info: 'bg-line/10 border border-line/30 text-white',
+  info: 'bg-line/10 border border-line/30 text-fg',
 }[props.variant]))
 
 const icon = computed(() => ({ error: IconXCircle, success: IconCheckCircle, warning: IconExclamationTriangle, info: IconInformationCircle }[props.variant]))

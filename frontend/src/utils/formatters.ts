@@ -5,10 +5,52 @@ export function formatMXN(amount: string | number): string {
   return new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' }).format(num)
 }
 
+// Regla de nombres de archivo del negocio (2026-11-20): AAAA-MM-DD_Cliente_Proyecto_COT.pdf
+// Sin espacios, acentos ni "ñ". Cliente pegado en mayúscula inicial (SoanaReyes); proyecto
+// con guiones (Pokemon-Lote1). Los .3mf/.gcode del mismo trabajo usan el mismo nombre base.
+function plainWords(text: string): string[] {
+  return text
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '') // acentos y la tilde de la ñ
+    .replace(/[^A-Za-z0-9]+/g, ' ')
+    .trim()
+    .split(' ')
+    .filter(Boolean)
+    .map((w) => w[0]!.toUpperCase() + w.slice(1))
+}
+
+/** Fecha local de México como AAAA-MM-DD (hoy si no se pasa). */
+export function isoDay(date?: string | Date): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City' }).format(date ? new Date(date) : new Date())
+}
+
+/** "2026-11-20_SoanaReyes_Bandeja": nombre base para el PDF y los archivos de impresión. */
+export function fileBaseName(date: string | Date | undefined, client: string, project: string): string {
+  const parts = [isoDay(date), plainWords(client).join(''), plainWords(project).join('-')]
+  return parts.filter(Boolean).join('_')
+}
+
+/** "2026-11-20_SoanaReyes_Bandeja_COT_V2.pdf"; la copia interna agrega _INTERNA. */
+export function quotePdfFilename(
+  base: string,
+  options: { version?: number; internal?: boolean; kind?: 'COT' | 'EST' } = {},
+): string {
+  const { version = 1, internal = false, kind = 'COT' } = options
+  return `${base}_${kind}${version > 1 ? `_V${version}` : ''}${internal ? '_INTERNA' : ''}.pdf`
+}
+
 export function formatDate(iso: string): string {
+  // Fechas "solo fecha" (YYYY-MM-DD, ej. Holiday.holiday_date — un
+  // DateField de Django, sin hora) las interpreta JS como medianoche UTC;
+  // convertirlas a hora de México (UTC-6) las recorre un día hacia atrás
+  // (ej. "2026-01-01" se mostraba como "31 dic 2025"). Para esas se
+  // formatea en UTC, sin reinterpretar. Para timestamps reales (con hora,
+  // ej. expires_at/delivered_at) sí se quiere la conversión a México —
+  // ahí la fecha calendario correcta depende de a qué hora local cae.
+  const isDateOnly = /^\d{4}-\d{2}-\d{2}$/.test(iso)
   return new Intl.DateTimeFormat('es-MX', {
     day: '2-digit', month: 'short', year: 'numeric',
-    timeZone: 'America/Mexico_City',
+    timeZone: isDateOnly ? 'UTC' : 'America/Mexico_City',
   }).format(new Date(iso))
 }
 

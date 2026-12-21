@@ -1,15 +1,44 @@
 <template>
-  <div class="p-6 max-w-6xl">
+  <div class="p-4 sm:p-6 w-full">
     <div class="mb-6">
-      <h1 class="text-xl font-semibold text-white">Dashboard</h1>
+      <h1 class="text-xl font-semibold text-fg">Dashboard</h1>
       <p class="text-line text-sm mt-0.5">Resumen operativo del negocio</p>
     </div>
+
+    <!-- Próxima fecha comercial (catálogo de temporada) -->
+    <RouterLink
+      v-if="nextSeason"
+      to="/admin/catalog"
+      class="flex flex-wrap items-center justify-between gap-3 mb-6 bg-surface border border-line/20 rounded-xl px-4 py-3 hover:border-brand transition-colors"
+    >
+      <div>
+        <p class="text-fg text-sm font-medium">{{ nextSeason.label }} en {{ nextSeason.days_left }} días</p>
+        <p :class="nextSeason.should_be_producing ? 'text-warning' : 'text-line'" class="text-xs">
+          {{ nextSeason.should_be_producing ? 'Ya deberías estar produciendo' : 'Todavía hay tiempo para preparar' }}
+          · {{ nextSeason.product_count }} producto{{ nextSeason.product_count === 1 ? '' : 's' }} en el catálogo
+        </p>
+      </div>
+      <span class="text-xs text-brand shrink-0">Ver catálogo</span>
+    </RouterLink>
 
     <div v-if="loading" class="grid grid-cols-2 md:grid-cols-3 gap-4">
       <div v-for="i in 6" :key="i" class="h-28 bg-surface rounded-xl animate-pulse" />
     </div>
 
     <template v-else-if="data">
+      <!-- Alerta de materiales agotados -->
+      <RouterLink
+        v-if="data.materials_out_of_stock.length > 0"
+        to="/admin/materials"
+        class="flex items-center gap-2 mb-4 px-4 py-3 rounded-lg border border-yellow-800 bg-yellow-900/40 text-yellow-300 text-sm hover:bg-yellow-900/60 transition-colors"
+      >
+        <IconExclamationTriangle class="w-4 h-4 shrink-0" />
+        <span>
+          {{ data.materials_out_of_stock.length === 1 ? 'Hay 1 material agotado' : `Hay ${data.materials_out_of_stock.length} materiales agotados` }}:
+          {{ data.materials_out_of_stock.map(m => m.name).join(', ') }}
+        </span>
+      </RouterLink>
+
       <!-- Cards de resumen -->
       <div class="grid grid-cols-2 md:grid-cols-3 gap-4">
         <template v-for="metric in metrics" :key="metric.label">
@@ -22,16 +51,16 @@
               <component :is="metric.icon" class="w-6 h-6 text-line/70" />
               <div :class="['w-2 h-2 rounded-full', metric.color]" />
             </div>
-            <p class="text-2xl font-semibold text-white">{{ metric.value }}</p>
-            <p class="text-line text-sm mt-0.5">{{ metric.label }}</p>
+            <p class="text-2xl font-semibold text-fg">{{ metric.value }}</p>
+            <p class="flex items-center gap-1 text-line text-sm mt-0.5">{{ metric.label }} <InfoTooltip v-if="metric.help" :text="metric.help" /></p>
           </RouterLink>
           <div v-else class="bg-surface border border-line/20 rounded-xl p-5">
             <div class="flex items-center justify-between mb-3">
               <component :is="metric.icon" class="w-6 h-6 text-line/70" />
               <div :class="['w-2 h-2 rounded-full', metric.color]" />
             </div>
-            <p class="text-2xl font-semibold text-white">{{ metric.value }}</p>
-            <p class="text-line text-sm mt-0.5">{{ metric.label }}</p>
+            <p class="text-2xl font-semibold text-fg">{{ metric.value }}</p>
+            <p class="flex items-center gap-1 text-line text-sm mt-0.5">{{ metric.label }} <InfoTooltip v-if="metric.help" :text="metric.help" /></p>
             <p v-if="metric.sub" class="text-xs mt-1" :class="metric.subColor ?? 'text-line/70'">{{ metric.sub }}</p>
           </div>
         </template>
@@ -39,7 +68,7 @@
 
       <!-- Ingresos por mes (barras horizontales) -->
       <div v-if="data.revenue_by_month.length" class="mt-8 bg-surface border border-line/20 rounded-xl p-5">
-        <h2 class="text-sm font-medium text-line mb-4">Ingresos por mes</h2>
+        <h2 class="flex items-center gap-1 text-sm font-medium text-line mb-4">Ingresos por mes <InfoTooltip text="Pagos confirmados de cada mes. La barra más larga es el mes con más ingresos." /></h2>
         <div class="space-y-3">
           <div v-for="item in data.revenue_by_month" :key="item.month" class="flex items-center gap-3">
             <span class="text-xs text-line w-16 shrink-0">{{ formatMonth(item.month) }}</span>
@@ -58,8 +87,8 @@
       <div class="mt-6 grid grid-cols-1 md:grid-cols-3 gap-4">
         <!-- Tiempo promedio de entrega -->
         <div class="bg-surface border border-line/20 rounded-xl p-5">
-          <p class="text-xs text-line uppercase tracking-wide mb-2">Tiempo promedio de entrega</p>
-          <p class="text-3xl font-semibold text-white">
+          <p class="flex items-center gap-1 text-xs text-line uppercase tracking-wide mb-2">Tiempo promedio de entrega <InfoTooltip text="Cuántos días pasan en promedio desde que se crea un pedido hasta que lo entregas." /></p>
+          <p class="text-3xl font-semibold text-fg">
             {{ data.avg_delivery_days !== null ? `${data.avg_delivery_days} d` : '—' }}
           </p>
           <p class="text-xs text-line/70 mt-1">Pedidos entregados este mes</p>
@@ -67,11 +96,11 @@
 
         <!-- Tipos de solicitud -->
         <div class="bg-surface border border-line/20 rounded-xl p-5">
-          <p class="text-xs text-line uppercase tracking-wide mb-3">Tipos de solicitud</p>
+          <p class="flex items-center gap-1 text-xs text-line uppercase tracking-wide mb-3">Tipos de solicitud <InfoTooltip text="Cuántos pedidos llegaron por referencia (fotos), con archivo 3D del cliente o por enlace web." /></p>
           <div v-if="data.request_type_counts.length" class="space-y-2">
             <div v-for="rt in data.request_type_counts" :key="rt.request_type" class="flex justify-between">
               <span class="text-sm text-line">{{ REQUEST_TYPE_LABELS[rt.request_type] ?? rt.request_type }}</span>
-              <span class="text-sm font-medium text-white">{{ rt.count }}</span>
+              <span class="text-sm font-medium text-fg">{{ rt.count }}</span>
             </div>
           </div>
           <p v-else class="text-sm text-line/70">Sin pedidos este mes</p>
@@ -79,7 +108,7 @@
 
         <!-- Pedidos por prioridad -->
         <div class="bg-surface border border-line/20 rounded-xl p-5">
-          <p class="text-xs text-line uppercase tracking-wide mb-3">Por prioridad</p>
+          <p class="flex items-center gap-1 text-xs text-line uppercase tracking-wide mb-3">Por prioridad <InfoTooltip text="Cuántos pedidos son Normal, Urgente o Express." /></p>
           <div v-if="data.priority_counts.length" class="flex gap-3">
             <div
               v-for="pc in data.priority_counts"
@@ -101,10 +130,12 @@
 </template>
 
 <script setup lang="ts">
+import InfoTooltip from '@/components/ui/InfoTooltip.vue'
 import { ref, onMounted, computed } from 'vue'
 import { RouterLink } from 'vue-router'
+import api from '@/services/api'
 import AppAlert from '@/components/ui/AppAlert.vue'
-import { IconClipboardList, IconChatBubble, IconPrinter, IconCheckCircle, IconCreditCard, IconCurrencyDollar, IconPackage, IconXCircle } from '@/components/ui/icons'
+import { IconClipboardList, IconChatBubble, IconPrinter, IconCheckCircle, IconCreditCard, IconCurrencyDollar, IconPackage, IconXCircle, IconExclamationTriangle } from '@/components/ui/icons'
 import { getDashboard } from '../services/adminService'
 import { formatMXN, REQUEST_TYPE_LABELS, PRIORITY_LABELS } from '@/utils/formatters'
 import type { DashboardMetrics } from '@/types'
@@ -122,22 +153,24 @@ const metrics = computed(() => {
     : null
 
   return [
-    { label: 'Pedidos pendientes', value: d.pending_orders, icon: IconClipboardList, color: 'bg-yellow-400', to: '/admin/orders?status=RECEIVED' },
-    { label: 'Cotizados', value: d.quoted_orders, icon: IconChatBubble, color: 'bg-slate-400', to: '/admin/orders?status=QUOTED' },
-    { label: 'En impresión', value: d.printing_orders, icon: IconPrinter, color: 'bg-purple-400', to: '/admin/orders?status=PRINTING' },
-    { label: 'Listos para entrega', value: d.ready_orders, icon: IconCheckCircle, color: 'bg-teal-400', to: '/admin/orders?status=READY' },
-    { label: 'Pagos pendientes', value: d.pending_payments, icon: IconCreditCard, color: 'bg-pink-400', to: '/admin/payments' },
-    { label: 'Ingresos del mes', value: formatMXN(d.monthly_revenue), icon: IconCurrencyDollar, color: 'bg-green-400', to: null },
+    { help: 'Pedidos recibidos que todavía no cotizas. Toca la tarjeta para verlos.', label: 'Pedidos pendientes', value: d.pending_orders, icon: IconClipboardList, color: 'bg-yellow-400', to: '/admin/orders?status=RECEIVED' },
+    { help: 'Pedidos con cotización enviada que esperan respuesta del cliente.', label: 'Cotizados', value: d.quoted_orders, icon: IconChatBubble, color: 'bg-slate-400', to: '/admin/orders?status=QUOTED' },
+    { help: 'Pedidos que se están imprimiendo ahora.', label: 'En impresión', value: d.printing_orders, icon: IconPrinter, color: 'bg-purple-400', to: '/admin/orders?status=PRINTING' },
+    { help: 'Pedidos terminados que falta entregar o enviar.', label: 'Listos para entrega', value: d.ready_orders, icon: IconCheckCircle, color: 'bg-teal-400', to: '/admin/orders?status=READY' },
+    { help: 'Pagos registrados que falta confirmar (revisa el comprobante en Pagos).', label: 'Pagos pendientes', value: d.pending_payments, icon: IconCreditCard, color: 'bg-pink-400', to: '/admin/payments' },
+    { help: 'Suma de los pagos confirmados este mes. No cuenta pedidos eliminados.', label: 'Ingresos del mes', value: formatMXN(d.monthly_revenue), icon: IconCurrencyDollar, color: 'bg-green-400', to: null },
     {
+      help: 'Pedidos creados este mes, comparados con el mes anterior.',
       label: 'Pedidos del mes',
       value: d.orders_this_month,
       icon: IconPackage,
       color: 'bg-brand',
       to: null,
       sub: ordersDelta !== null ? `${ordersDelta > 0 ? '+' : ''}${ordersDelta}% vs mes anterior` : null,
-      subColor: ordersDelta !== null ? (ordersDelta >= 0 ? 'text-green-400' : 'text-red-400') : undefined,
+      subColor: ordersDelta !== null ? (ordersDelta >= 0 ? 'text-success' : 'text-danger') : undefined,
     },
     {
+      help: 'De los pedidos del mes, qué porcentaje se canceló. Arriba de 20% se marca en rojo.',
       label: 'Tasa de cancelación',
       value: `${d.cancellation_rate}%`,
       icon: IconXCircle,
@@ -165,14 +198,20 @@ function formatMonth(yyyymm: string): string {
 
 function priorityBadgeClass(priority: string): string {
   const map: Record<string, string> = {
-    NORMAL: 'bg-line/10 text-white',
+    NORMAL: 'bg-line/10 text-fg',
     URGENT: 'bg-amber-900/40 text-amber-300',
     EXPRESS: 'bg-red-900/40 text-red-300',
   }
-  return map[priority] ?? 'bg-line/10 text-white'
+  return map[priority] ?? 'bg-line/10 text-fg'
 }
 
+const nextSeason = ref<{ label: string; days_left: number; should_be_producing: boolean; product_count: number } | null>(null)
+
 onMounted(async () => {
+  // Aviso secundario: si falla, el dashboard carga igual.
+  api.get('/admin/catalog/upcoming/')
+    .then(({ data: res }) => { nextSeason.value = res.data.results[0] ?? null })
+    .catch(() => {})
   try {
     data.value = await getDashboard()
   } catch {

@@ -29,9 +29,13 @@ const baseClass = 'inline-flex items-center justify-center font-medium rounded-l
 
 const variantClass = {
   primary: 'bg-brand hover:bg-brand/90 text-accent-ink focus:ring-brand',
-  secondary: 'bg-line/10 hover:bg-line/20 text-white focus:ring-line/40',
+  secondary: 'bg-line/10 hover:bg-line/20 text-fg focus:ring-line/40',
+  // El botón "danger" siempre usa una tarjeta roja fija (no depende del
+  // tema) — su texto se queda blanco literal, nunca text-fg, porque el
+  // contraste (blanco sobre red-600 ≈ 4.8:1) ya está calculado para ese
+  // fondo específico, no para el fondo de la página.
   danger: 'bg-red-600 hover:bg-red-700 text-white focus:ring-red-500',
-  ghost: 'bg-transparent hover:bg-line/10 text-line hover:text-white focus:ring-line/40',
+  ghost: 'bg-transparent hover:bg-line/10 text-line hover:text-fg focus:ring-line/40',
 }[props.variant]
 
 const sizeClass = {

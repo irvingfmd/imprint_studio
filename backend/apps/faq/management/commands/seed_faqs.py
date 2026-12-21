@@ -7,7 +7,7 @@ from django.core.management.base import BaseCommand
 
 
 class Command(BaseCommand):
-    help = "Carga preguntas frecuentes iniciales para Imprint Studio."
+    help = "Carga preguntas frecuentes iniciales para Tonko."
 
     def handle(self, *args, **options):
         from apps.faq.models import FAQ
@@ -22,7 +22,7 @@ class Command(BaseCommand):
                 "answer": (
                     "Aceptamos archivos en formato STL, OBJ y 3MF. "
                     "Si tienes tu modelo en otro formato, contáctanos y te ayudamos a convertirlo. "
-                    "También puedes enviarnos imágenes de referencia y nosotros nos encargamos del modelado."
+                    "No ofrecemos servicio de modelado desde cero."
                 ),
                 "display_order": 1,
             },
@@ -89,9 +89,14 @@ class Command(BaseCommand):
             {
                 "question": "¿Puedo cancelar mi pedido?",
                 "answer": (
-                    "Puedes cancelar tu pedido antes de que entre a producción sin costo. "
-                    "Si ya se inició la impresión, no es posible cancelar. "
-                    "En caso de cancelación con anticipo pagado, se procesará el reembolso correspondiente."
+                    "Sí, pero el porcentaje de reembolso depende de la etapa en la que esté tu pedido:\n"
+                    "• Antes de laminar el archivo: 100%.\n"
+                    "• Después de laminar, antes de imprimir: 70%.\n"
+                    "• Durante la impresión o con el pedido ya terminado: 0%, porque ya se consumió material "
+                    "y/o tiempo de producción.\n"
+                    "Si tu pedido se cancela automáticamente por no cubrir el anticipo a tiempo, el reembolso "
+                    "es del 100% (no llegó a iniciar producción). Consulta el detalle completo en nuestra "
+                    "página de políticas y restricciones."
                 ),
                 "display_order": 8,
             },
@@ -107,11 +112,40 @@ class Command(BaseCommand):
             {
                 "question": "¿Qué tamaño máximo pueden imprimir?",
                 "answer": (
-                    "El tamaño máximo depende de la impresora asignada. Nuestras impresoras más grandes "
-                    "permiten piezas de hasta 300 × 300 × 300 mm. Para piezas más grandes, "
+                    "El tamaño máximo depende de la impresora asignada. Nuestra impresora permite piezas de "
+                    "hasta 256 × 256 × 256 mm. Para piezas más grandes, "
                     "podemos dividir el modelo en partes y ensamblarlas después de la impresión."
                 ),
                 "display_order": 10,
+            },
+            {
+                "question": "¿Los precios pueden cambiar?",
+                "answer": (
+                    "Sí, el precio de material, energía y mano de obra puede ajustarse sin previo aviso, ya "
+                    "que dependen de factores fuera de nuestro control (costo del filamento/resina, tarifa "
+                    "eléctrica de CFE, etc.). Una vez que aceptas una cotización, ese precio queda fijo por "
+                    "7 días — pasado ese plazo, se vuelve a calcular."
+                ),
+                "display_order": 11,
+            },
+            {
+                "question": "¿Qué pasa si mi archivo o diseño tiene errores?",
+                "answer": (
+                    "Tú eres responsable de la precisión de los archivos y medidas que nos envías (STL, "
+                    "enlaces a modelos, referencias). No nos hacemos responsables por errores de diseño, "
+                    "escala o formato del archivo que tú proporcionaste — si tienes dudas antes de pedir, "
+                    "pregúntanos y lo revisamos contigo."
+                ),
+                "display_order": 12,
+            },
+            {
+                "question": "¿El color de mi pieza será exactamente igual al de la pantalla?",
+                "answer": (
+                    "Puede variar ligeramente. El color final depende del lote de filamento o resina "
+                    "disponible al momento de imprimir, así que el tono exacto en pantalla es solo una "
+                    "referencia."
+                ),
+                "display_order": 13,
             },
         ]
 
