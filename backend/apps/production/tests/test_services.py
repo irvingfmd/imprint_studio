@@ -141,6 +141,33 @@ class TestValidTransitions:
         assert order.status == OrderStatus.DELIVERED
         assert order.delivered_at is not None
 
+    def test_quinto_pedido_entregado_genera_codigo_de_lealtad(
+        self, customer, admin_user, django_capture_on_commit_callbacks
+    ):
+        from apps.loyalty.models import DiscountCode
+        from apps.loyalty.services import LOYALTY_DELIVERED_ORDERS_PER_REWARD
+
+        for _ in range(LOYALTY_DELIVERED_ORDERS_PER_REWARD - 1):
+            Order.objects.create(
+                customer=customer,
+                request_type=RequestType.REFERENCE,
+                title="Pedido previo",
+                description="Test",
+                quantity=1,
+                priority="NORMAL",
+                status=OrderStatus.DELIVERED,
+            )
+
+        order = _make_order(
+            customer,
+            status=OrderStatus.FULLY_PAID,
+            payment_status=OrderPaymentStatus.FULLY_PAID,
+        )
+        with django_capture_on_commit_callbacks(execute=True):
+            OrderStatusTransitionService.transition(order, OrderStatus.DELIVERED, admin_user)
+
+        assert DiscountCode.objects.filter(customer=customer).exists()
+
 
 # --- Registros de auditoría ---
 
@@ -330,3 +357,58 @@ class TestCancelOrder:
             order=order,
             event_type=EventType.ORDER_CANCELLED,
         ).exists()
+
+
+# --- Fecha de entrega estimada ---
+
+
+def test_delivery_business_days_add_drying_for_premium_and_painted() -> None:
+    from apps.production.services import delivery_business_days
+
+    assert delivery_business_days("NORMAL", 0) == (5, 7)
+    assert delivery_business_days("URGENT", 3) == (3, 4)
+    assert delivery_business_days("EXPRESS", 4) == (3, 4)
+
+
+@pytest.mark.django_db
+def test_add_business_days_skips_weekends_and_holidays() -> None:
+    from datetime import date
+
+    from apps.configuration.models import Holiday
+    from apps.production.services import add_business_days
+
+    friday = date(2026, 11, 20)
+    assert add_business_days(friday, 1) == date(2026, 11, 23)  # salta sábado y domingo
+    Holiday.objects.create(holiday_date=date(2026, 11, 23), holiday_name="Revolución")
+    assert add_business_days(friday, 1) == date(2026, 11, 24)  # y el festivo
+
+
+@pytest.mark.django_db
+def test_deposit_paid_sets_estimated_delivery_date_once(customer, admin_user) -> None:
+    from apps.production.services import add_business_days
+    from django.utils import timezone
+
+    order = _make_order(customer, status=OrderStatus.PENDING_DEPOSIT)
+    order = OrderStatusTransitionService.transition(order, OrderStatus.DEPOSIT_PAID, admin_user)
+    order.refresh_from_db()
+    assert order.estimated_delivery_date == add_business_days(timezone.localdate(), 7)  # NORMAL, sin acabado
+
+
+def test_delivery_short_job_keeps_priority_range() -> None:
+    from decimal import Decimal
+
+    from apps.production.services import delivery_business_days
+
+    # 3 h × 1.2 = 3.6 h → 1 día de impresión: manda el rango Normal 5–7
+    assert delivery_business_days("NORMAL", 0, Decimal("3"), Decimal("20")) == (5, 7)
+
+
+def test_delivery_long_job_extends_by_print_days_and_contingency() -> None:
+    from decimal import Decimal
+
+    from apps.production.services import delivery_business_days
+
+    # 80 h × 1.2 = 96 h ÷ 12 h/día = 8 días; imprevistos 1 + 8 // 3 = 3 → (8, 11)
+    assert delivery_business_days("NORMAL", 0, Decimal("80"), Decimal("20")) == (8, 11)
+    # Urgente con 30 h: 36 h → 3 días + 2 de imprevistos; pintado +2 de secado
+    assert delivery_business_days("URGENT", 4, Decimal("30"), Decimal("20")) == (5, 7)

@@ -16,7 +16,6 @@ from core.responses import error_response, success_response
 from . import selectors, services
 from .serializers import (
     CancelOrderSerializer,
-    OrderEventSerializer,
     ProductionHistorySerializer,
     RevertOrderStatusSerializer,
     UpdateOrderStatusSerializer,
@@ -44,41 +43,8 @@ class ProductionHistoryListView(APIView):
         )
 
 
-class OrderEventListView(APIView):
-    """Lista todos los eventos de auditoría de un pedido."""
-
-    permission_classes = [IsAuthenticated]
-
-    def get(self, request, order_id):
-        order = get_order_by_id(str(order_id))
-        if not order:
-            return error_response("Order not found", status_code=status.HTTP_404_NOT_FOUND)
-        if not is_owner_or_admin(request, order):
-            return error_response("Permission denied", status_code=status.HTTP_403_FORBIDDEN)
-        events = selectors.get_events_for_order(str(order_id))
-        serializer = OrderEventSerializer(events, many=True)
-        return success_response(
-            data={"count": events.count(), "results": serializer.data},
-            message="Order events retrieved",
-        )
 
 
-class OrderEventDetailView(APIView):
-    """Detalle de un evento específico de un pedido."""
-
-    permission_classes = [IsAuthenticated]
-
-    def get(self, request, order_id, event_id):
-        order = get_order_by_id(str(order_id))
-        if not order:
-            return error_response("Order not found", status_code=status.HTTP_404_NOT_FOUND)
-        if not is_owner_or_admin(request, order):
-            return error_response("Permission denied", status_code=status.HTTP_403_FORBIDDEN)
-        event = selectors.get_event_by_id(str(event_id), str(order_id))
-        if not event:
-            return error_response("Event not found", status_code=status.HTTP_404_NOT_FOUND)
-        serializer = OrderEventSerializer(event)
-        return success_response(data=serializer.data, message="Event retrieved")
 
 
 # --- Vistas administrativas ---

@@ -2,17 +2,17 @@
   <div class="p-6">
     <div class="flex items-center justify-between mb-6">
       <div>
-        <h1 class="text-xl font-semibold text-white">Producción</h1>
+        <h1 class="text-xl font-semibold text-fg">Producción</h1>
         <p class="text-line text-sm mt-0.5">Vista de pedidos en producción</p>
       </div>
       <span class="text-xs text-line/70">Auto-refresh cada 60s</span>
     </div>
 
     <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
-      <div v-for="col in columns" :key="col.status" class="flex flex-col min-h-[300px]">
+      <div v-for="col in columns" :key="col.status" class="flex flex-col min-h-[120px] lg:min-h-[300px]">
         <!-- Header -->
         <div class="flex items-center justify-between px-3 py-2 rounded-t-xl" :class="col.headerClass">
-          <span class="text-sm font-medium">{{ col.label }}</span>
+          <span class="inline-flex items-center gap-1 text-sm font-medium">{{ col.label }} <InfoTooltip :text="col.help" /></span>
           <span class="text-xs px-1.5 py-0.5 rounded-full bg-black/20">
             {{ col.loading ? '…' : col.orders.length }}
           </span>
@@ -38,7 +38,7 @@
             :to="`/admin/orders/${order.id}`"
             class="block bg-surface border border-line/20 rounded-lg px-3 py-2.5 hover:border-line/40 transition-colors cursor-pointer"
           >
-            <p class="text-sm text-white font-medium truncate">{{ order.title }}</p>
+            <p class="text-sm text-fg font-medium truncate">{{ order.title }}</p>
             <div class="flex items-center gap-2 mt-1.5">
               <span :class="['text-[10px] px-1.5 py-0.5 rounded font-medium', priorityClass(order.priority)]">
                 {{ PRIORITY_LABELS[order.priority] }}
@@ -54,6 +54,7 @@
 </template>
 
 <script setup lang="ts">
+import InfoTooltip from '@/components/ui/InfoTooltip.vue'
 import { reactive, onMounted, onUnmounted } from 'vue'
 import { RouterLink } from 'vue-router'
 import { listAdminOrders } from '../services/adminService'
@@ -62,6 +63,7 @@ import type { AdminOrderSummary } from '@/types'
 
 interface KanbanColumn {
   status: string
+  help: string
   label: string
   headerClass: string
   orders: AdminOrderSummary[]
@@ -69,17 +71,17 @@ interface KanbanColumn {
 }
 
 const columns = reactive<KanbanColumn[]>([
-  { status: 'DEPOSIT_PAID', label: 'Depósito pagado', headerClass: 'bg-brand/10 text-brand', orders: [], loading: true },
-  { status: 'PRINTING', label: 'En impresión', headerClass: 'bg-yellow-900/40 text-yellow-300', orders: [], loading: true },
-  { status: 'POST_PROCESSING', label: 'Post-procesado', headerClass: 'bg-purple-900/40 text-purple-300', orders: [], loading: true },
-  { status: 'READY', label: 'Listo', headerClass: 'bg-green-900/40 text-green-300', orders: [], loading: true },
+  { status: 'DEPOSIT_PAID', help: 'Ya pagaron el anticipo (o todo): listos para empezar a imprimir.', label: 'Depósito pagado', headerClass: 'bg-brand/10 text-brand', orders: [], loading: true },
+  { status: 'PRINTING', help: 'Se están imprimiendo ahora.', label: 'En impresión', headerClass: 'bg-yellow-100 text-yellow-700', orders: [], loading: true },
+  { status: 'POST_PROCESSING', help: 'Ya impresos; falta quitar soportes, lijar, pintar o armar.', label: 'Post-procesado', headerClass: 'bg-purple-100 text-purple-700', orders: [], loading: true },
+  { status: 'READY', help: 'Terminados: falta entregar o enviar (y cobrar el saldo si quedó pendiente).', label: 'Listo', headerClass: 'bg-green-100 text-green-700', orders: [], loading: true },
 ])
 
 function priorityClass(priority: string): string {
   return ({
     NORMAL: 'bg-line/10 text-line',
-    URGENT: 'bg-amber-900/40 text-amber-300',
-    EXPRESS: 'bg-red-900/40 text-red-300',
+    URGENT: 'bg-amber-100 text-amber-700',
+    EXPRESS: 'bg-red-100 text-red-700',
   } as Record<string, string>)[priority] ?? 'bg-line/10 text-line'
 }
 

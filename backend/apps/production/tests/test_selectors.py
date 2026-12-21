@@ -70,57 +70,5 @@ class TestGetProductionHistoryForOrder:
         assert qs.count() == 0
 
 
-@pytest.mark.django_db
-class TestGetEventsForOrder:
-    def test_returns_order_events(self, customer):
-        order = _make_order(customer)
-        _make_event(order, customer)
-        _make_event(order, customer, event_type=EventType.STATUS_CHANGED)
-        qs = selectors.get_events_for_order(str(order.id))
-        assert qs.count() == 2
-
-    def test_excludes_other_order_events(self, customer):
-        order1 = _make_order(customer)
-        order2 = _make_order(customer)
-        _make_event(order1, customer)
-        _make_event(order2, customer)
-        qs = selectors.get_events_for_order(str(order1.id))
-        assert qs.count() == 1
-        assert all(e.order_id == order1.id for e in qs)
-
-    def test_ordered_by_created_at_asc(self, customer):
-        order = _make_order(customer)
-        _make_event(order, customer, event_type=EventType.ORDER_CREATED)
-        _make_event(order, customer, event_type=EventType.STATUS_CHANGED)
-        qs = list(selectors.get_events_for_order(str(order.id)))
-        assert qs[0].created_at <= qs[-1].created_at
-
-    def test_returns_empty_when_no_events(self, customer):
-        order = _make_order(customer)
-        qs = selectors.get_events_for_order(str(order.id))
-        assert qs.count() == 0
 
 
-@pytest.mark.django_db
-class TestGetEventById:
-    def test_returns_existing_event(self, customer):
-        order = _make_order(customer)
-        event = _make_event(order, customer)
-        result = selectors.get_event_by_id(str(event.id), str(order.id))
-        assert result is not None
-        assert result.id == event.id
-
-    def test_returns_none_when_not_found(self, customer):
-        import uuid
-
-        order = _make_order(customer)
-        result = selectors.get_event_by_id(str(uuid.uuid4()), str(order.id))
-        assert result is None
-
-    def test_returns_none_when_from_other_order(self, customer):
-        order1 = _make_order(customer)
-        order2 = _make_order(customer)
-        event = _make_event(order1, customer)
-        # Buscar el evento de order1 con el id de order2 → None
-        result = selectors.get_event_by_id(str(event.id), str(order2.id))
-        assert result is None

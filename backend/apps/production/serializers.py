@@ -4,7 +4,7 @@ Serializers para la app production.
 
 from rest_framework import serializers
 
-from apps.orders.models import OrderEvent, OrderStatus
+from apps.orders.models import OrderStatus
 
 from .models import ProductionHistory
 
@@ -29,24 +29,6 @@ class ProductionHistorySerializer(serializers.ModelSerializer):
         return obj.changed_by.first_name if obj.changed_by else ""
 
 
-class OrderEventSerializer(serializers.ModelSerializer):
-    created_by_name = serializers.SerializerMethodField()
-
-    class Meta:
-        model = OrderEvent
-        fields = [
-            "id",
-            "event_type",
-            "event_description",
-            "metadata",
-            "created_by",
-            "created_by_name",
-            "created_at",
-        ]
-        read_only_fields = fields
-
-    def get_created_by_name(self, obj) -> str:
-        return obj.created_by.first_name if obj.created_by else ""
 
 
 class UpdateOrderStatusSerializer(serializers.Serializer):
