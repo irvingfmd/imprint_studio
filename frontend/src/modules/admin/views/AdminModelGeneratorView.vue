@@ -11,14 +11,17 @@
       <section class="bg-surface rounded-xl p-4 sm:p-5" aria-labelledby="input-title">
         <h2 id="input-title" class="text-sm font-semibold text-fg mb-1">Imágenes</h2>
         <p class="text-line/70 text-xs mb-3">
-          Un solo objeto, fondo liso. El frente es obligatorio; entre más vistas agregues, más fiel sale el modelo.
+          Un solo objeto, fondo liso, misma distancia y altura de cámara en todas. El frente es obligatorio;
+          con las 4 vistas el modelo ya no adivina la parte de atrás ni los lados.
         </p>
 
-        <div class="grid grid-cols-2 xl:grid-cols-4 gap-3">
-          <div v-for="v in VIEWS" :key="v.key" class="min-w-0">
+        <!-- En cruz, como se ve el objeto: lados a los costados del frente, atrás abajo -->
+        <div class="grid grid-cols-3 gap-2 sm:gap-3">
+          <div v-for="v in VIEWS" :key="v.key" :class="['min-w-0', v.cell]">
             <label :for="`view-${v.key}`" class="block text-xs text-line mb-1">
               {{ v.label }}<span v-if="v.key === 'front'" class="text-danger"> *</span>
             </label>
+            <p class="text-[11px] leading-tight text-line/70 mb-1">{{ v.hint }}</p>
             <label
               :for="`view-${v.key}`"
               class="relative grid place-items-center aspect-square rounded-lg bg-ink border border-dashed border-line/30 hover:border-brand cursor-pointer overflow-hidden"
@@ -112,11 +115,13 @@ import ModelSocialKit from '@/components/ui/ModelSocialKit.vue'
 const inputCls = 'w-full bg-ink border border-line/30 rounded-lg px-3 py-2 text-sm text-fg'
 
 type ViewKey = 'front' | 'left' | 'back' | 'right'
-const VIEWS: { key: ViewKey; label: string }[] = [
-  { key: 'front', label: 'Frente' },
-  { key: 'left', label: 'Izquierda' },
-  { key: 'back', label: 'Atrás' },
-  { key: 'right', label: 'Derecha' },
+// Hunyuan3D-2mv solo entiende estas 4 vistas (MVImageProcessorV2: frente, +90°, atrás, +270°);
+// 45°, arriba y abajo no tienen lugar en el modelo, por eso no se piden.
+const VIEWS: { key: ViewKey; label: string; hint: string; cell: string }[] = [
+  { key: 'left', label: 'Izquierda', hint: 'Gíralo 90°: su lado izquierdo', cell: 'col-start-1 row-start-1' },
+  { key: 'front', label: 'Frente', hint: 'De frente, a la altura del objeto', cell: 'col-start-2 row-start-1' },
+  { key: 'right', label: 'Derecha', hint: 'Gíralo 90°: su lado derecho', cell: 'col-start-3 row-start-1' },
+  { key: 'back', label: 'Atrás', hint: 'Gíralo 180°: la espalda', cell: 'col-start-2 row-start-2' },
 ]
 const views = reactive<Record<ViewKey, { preview: string; base64: string } | null>>({ front: null, left: null, back: null, right: null })
 const fileName = ref('')
