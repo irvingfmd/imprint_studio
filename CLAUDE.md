@@ -2205,6 +2205,12 @@ de próxima fecha del dashboard no se restauró.
 cada producto del catálogo (`PUT /admin/catalog/products/{id}/` con `stock_quantity`). Sin pedido
 mínimo para estas piezas (ver `docs/business/07-market-ceiling.md`).
 
+### Plan de impresión por día ✅ (completo — 2026-12-22)
+
+`QuotePiecesEditor.vue`: si las placas marcadas (× copias) pasan de un día de impresora, muestra
+"Plan de impresión: N días" con qué placas van cada día (`planPlatesByDay()` en
+`utils/pricingRules.ts`, días de 12 h = `PRINT_HOURS_PER_DAY` del backend; una placa no se parte).
+
 
 
 ### Tipos de cliente editables ✅ (completo — 2026-12-04)
