@@ -63,3 +63,24 @@ class Product(BaseModel):
 
     def __str__(self) -> str:
         return self.name
+
+
+class StockSale(BaseModel):
+    """
+    Venta de piezas ya impresas (existencia del catálogo). Precio, costo y horas se congelan
+    al vender: si después cambian las tarifas, la ganancia de esta venta no se mueve.
+    """
+
+    product = models.ForeignKey(Product, on_delete=models.SET_NULL, null=True, blank=True, related_name="sales")
+    product_name = models.CharField(max_length=150)
+    quantity = models.PositiveIntegerField()
+    unit_price = models.DecimalField(max_digits=10, decimal_places=2)
+    unit_cost = models.DecimalField(max_digits=10, decimal_places=2)
+    print_hours_per_piece = models.DecimalField(max_digits=8, decimal_places=3)
+    tier_name = models.CharField(max_length=60, blank=True, default="")
+    sold_at = models.DateTimeField()
+
+    class Meta:
+        db_table = "catalog_stock_sales"
+        ordering = ["-sold_at"]
+        indexes = [models.Index(fields=["sold_at"])]

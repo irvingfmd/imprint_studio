@@ -285,7 +285,7 @@ class AdminDashboardView(APIView):
     def get(self, request):
         from decimal import Decimal
 
-        from django.db.models import Count, Sum
+        from django.db.models import Count, F, Sum
         from django.db.models.functions import TruncMonth
         from django.utils import timezone
 
@@ -337,8 +337,21 @@ class AdminDashboardView(APIView):
             .annotate(revenue=Sum("amount"))
             .order_by("month")
         )
+        # Ventas de piezas en existencia (catálogo): también son ingreso.
+        from apps.catalog.models import StockSale
+
+        sales_qs = (
+            StockSale.objects.filter(sold_at__gte=six_months_ago)
+            .annotate(month=TruncMonth("sold_at"))
+            .values("month")
+            .annotate(revenue=Sum(F("unit_price") * F("quantity")))
+        )
+        revenue_months: dict = {r["month"]: r["revenue"] for r in revenue_by_month_qs}
+        for r in sales_qs:
+            revenue_months[r["month"]] = revenue_months.get(r["month"], Decimal("0")) + r["revenue"]
+        monthly_revenue += sum((r["revenue"] for r in sales_qs if r["month"] >= first_of_month), Decimal("0"))
         revenue_by_month = [
-            {"month": r["month"].strftime("%Y-%m"), "revenue": str(r["revenue"])} for r in revenue_by_month_qs
+            {"month": month.strftime("%Y-%m"), "revenue": str(revenue_months[month])} for month in sorted(revenue_months)
         ]
 
         # --- Pedidos del mes actual vs anterior ---

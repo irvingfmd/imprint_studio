@@ -5,7 +5,7 @@ from typing import Any
 
 from rest_framework import serializers
 
-from .models import Product
+from .models import Product, StockSale
 from .services import calculate_product_prices
 
 
@@ -80,3 +80,15 @@ class ProductSerializer(serializers.ModelSerializer):
 
     def get_pricing(self, obj: Product) -> dict[str, Any]:
         return calculate_product_prices(obj, self.context.get("config"))
+
+
+class StockSaleInputSerializer(serializers.Serializer):
+    quantity = serializers.IntegerField(min_value=1)
+    unit_price = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=Decimal("0"))
+    tier_name = serializers.CharField(max_length=60, required=False, allow_blank=True, default="")
+
+
+class StockSaleSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = StockSale
+        fields = ["id", "product", "product_name", "quantity", "unit_price", "unit_cost", "tier_name", "sold_at"]

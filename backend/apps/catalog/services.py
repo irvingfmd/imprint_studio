@@ -153,3 +153,50 @@ def calculate_product_prices(product: Product, config: BusinessConfig | None) ->
     }
 
 
+
+
+def sell_from_stock(product_id, quantity: int, unit_price: Decimal, tier_name: str, config: BusinessConfig | None):
+    """
+    Vende piezas de la existencia: resta la cantidad y guarda la venta con el costo de hoy.
+    Bloquea la fila del producto para que dos ventas al mismo tiempo no vendan piezas que no hay.
+    """
+    from django.db import transaction
+    from django.utils import timezone
+
+    from .models import StockSale
+
+    with transaction.atomic():
+        product = Product.objects.select_for_update().select_related("material", "printer").filter(id=product_id).first()
+        if product is None:
+            raise LookupError("Producto no encontrado.")
+        if quantity > product.stock_quantity:
+            raise ValueError(f"Solo hay {product.stock_quantity} en existencia.")
+        product.stock_quantity -= quantity
+        product.save(update_fields=["stock_quantity", "updated_at"])
+        return StockSale.objects.create(
+            product=product,
+            product_name=product.name,
+            quantity=quantity,
+            unit_price=unit_price,
+            unit_cost=calculate_product_prices(product, config)["cost"],
+            print_hours_per_piece=product.print_hours_per_piece,
+            tier_name=tier_name,
+            sold_at=timezone.now(),
+        )
+
+
+def undo_stock_sale(sale_id) -> None:
+    """Deshace una venta registrada por error: borra la venta y regresa las piezas a la existencia."""
+    from django.db import transaction
+
+    from .models import StockSale
+
+    with transaction.atomic():
+        sale = StockSale.objects.select_for_update().filter(id=sale_id).first()
+        if sale is None:
+            raise LookupError("Venta no encontrada.")
+        if sale.product_id:
+            product = Product.objects.select_for_update().get(id=sale.product_id)
+            product.stock_quantity += sale.quantity
+            product.save(update_fields=["stock_quantity", "updated_at"])
+        sale.delete()

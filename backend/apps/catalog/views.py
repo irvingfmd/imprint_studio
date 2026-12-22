@@ -103,3 +103,48 @@ class AdminUpcomingSeasonsView(APIView):
         )
 
 
+
+
+class AdminProductSellView(APIView):
+    """POST /api/v1/admin/catalog/products/{product_id}/sell/ — vende piezas de la existencia."""
+
+    permission_classes = [IsAuthenticated, IsAdmin]
+
+    def post(self, request, product_id):
+        from .serializers import StockSaleInputSerializer, StockSaleSerializer
+
+        serializer = StockSaleInputSerializer(data=request.data)
+        if not serializer.is_valid():
+            return error_response("Validation error", errors=serializer.errors)
+        try:
+            sale = services.sell_from_stock(product_id, config=get_active_business_config(), **serializer.validated_data)
+        except LookupError as exc:
+            return error_response(str(exc), status_code=status.HTTP_404_NOT_FOUND)
+        except ValueError as exc:
+            return error_response(str(exc))
+        return created_response(data=StockSaleSerializer(sale).data, message="Sale recorded")
+
+
+class AdminStockSaleListView(APIView):
+    """GET /api/v1/admin/catalog/sales/ — últimas 20 ventas de existencia."""
+
+    permission_classes = [IsAuthenticated, IsAdmin]
+
+    def get(self, request):
+        from .models import StockSale
+        from .serializers import StockSaleSerializer
+
+        return success_response(data=StockSaleSerializer(StockSale.objects.all()[:20], many=True).data, message="Sales retrieved")
+
+
+class AdminStockSaleDetailView(APIView):
+    """DELETE /api/v1/admin/catalog/sales/{sale_id}/ — deshace una venta y regresa las piezas."""
+
+    permission_classes = [IsAuthenticated, IsAdmin]
+
+    def delete(self, request, sale_id):
+        try:
+            services.undo_stock_sale(sale_id)
+        except LookupError as exc:
+            return error_response(str(exc), status_code=status.HTTP_404_NOT_FOUND)
+        return success_response(message="Sale undone")

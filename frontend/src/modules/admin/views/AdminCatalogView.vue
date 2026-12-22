@@ -125,6 +125,13 @@
               title="Copia los precios listos para pegar en WhatsApp"
               @click="copyForWhatsApp(p)"
             >Copiar precios</button>
+            <button
+              type="button"
+              class="px-2 py-1 text-xs rounded bg-success/15 text-success hover:bg-success/25 disabled:opacity-40 disabled:cursor-not-allowed"
+              :disabled="p.stock_quantity === 0"
+              :title="p.stock_quantity === 0 ? 'No hay piezas en existencia. Súmale con + al terminar de imprimir.' : 'Registra una venta de piezas ya impresas'"
+              @click="openSell(p)"
+            >Vender</button>
             <button class="px-2 py-1 text-xs rounded bg-line/10 text-line hover:bg-line/20" @click="openEditModal(p)">Editar</button>
             <button class="px-2 py-1 text-xs rounded bg-red-100 text-red-700 hover:bg-red-200" @click="deletingProduct = p">Eliminar</button>
           </div>
@@ -340,6 +347,67 @@
         <div class="flex gap-2 mt-4">
           <AppButton variant="ghost" class="flex-1" @click="showFormModal = false">Cancelar</AppButton>
           <AppButton class="flex-1" :loading="saving" @click="handleSave">{{ editingProduct ? 'Guardar' : 'Crear' }}</AppButton>
+        </div>
+      </div>
+    </div>
+
+    <!-- Últimas ventas de existencia: para revisar y deshacer un error -->
+    <section v-if="sales.length" class="mt-6 bg-surface border border-line/20 rounded-xl p-4">
+      <h2 class="flex items-center gap-1 text-sm font-medium text-line mb-3">
+        Últimas ventas de existencia
+        <InfoTooltip text="Suman a los ingresos y a la ganancia real del dashboard. Deshacer borra la venta y regresa las piezas a la existencia." />
+      </h2>
+      <ul class="divide-y divide-line/10">
+        <li v-for="s in sales" :key="s.id" class="flex flex-wrap items-center gap-x-4 gap-y-1 py-2 text-sm">
+          <span class="text-fg">{{ s.quantity }} × {{ s.product_name }}</span>
+          <span class="text-line/70 text-xs">{{ new Date(s.sold_at).toLocaleDateString('es-MX', { day: 'numeric', month: 'short' }) }}<span v-if="s.tier_name"> · {{ s.tier_name }}</span></span>
+          <span class="ml-auto text-fg font-medium">{{ formatMXN(Number(s.unit_price) * s.quantity) }}</span>
+          <span class="text-xs text-success w-36 text-right">ganancia {{ formatMXN((Number(s.unit_price) - Number(s.unit_cost)) * s.quantity) }}</span>
+          <button type="button" class="px-2 py-1 text-xs rounded bg-line/10 text-line hover:bg-line/20" :disabled="undoingSale === s.id" @click="undoSale(s)">Deshacer</button>
+        </li>
+      </ul>
+    </section>
+
+    <!-- Modal: vender de la existencia -->
+    <div
+      v-if="sellingProduct"
+      class="fixed inset-0 bg-black/60 flex items-center justify-center z-50 px-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="sell-product-title"
+      @keydown.esc="sellingProduct = null"
+    >
+      <div class="bg-surface rounded-2xl border border-line/20 p-6 w-full max-w-sm max-h-[90vh] overflow-y-auto">
+        <h2 id="sell-product-title" class="text-lg font-semibold text-fg mb-1">Vender {{ sellingProduct.name }}</h2>
+        <p class="text-xs text-line/70 mb-4">Hay {{ sellingProduct.stock_quantity }} en existencia · costo real {{ formatMXN(sellingProduct.pricing.cost) }} por pieza</p>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label for="sell-quantity" class="block text-xs text-line mb-1">Piezas</label>
+            <input id="sell-quantity" v-model.number="sellForm.quantity" @input="sellError = ''" type="number" min="1" :max="sellingProduct.stock_quantity" :class="inputCls" />
+          </div>
+          <div>
+            <label for="sell-tier" class="block text-xs text-line mb-1">Tipo de cliente</label>
+            <select id="sell-tier" v-model="sellForm.tier_name" :class="inputCls" @change="applyTierPrice">
+              <option v-for="t in sellingProduct.pricing.tiers" :key="t.name" :value="t.name">{{ t.name }} · {{ formatMXN(t.price) }}</option>
+              <option value="">Otro precio</option>
+            </select>
+          </div>
+          <div class="sm:col-span-2">
+            <label for="sell-price" class="flex items-center gap-1 text-xs text-line mb-1">
+              Precio por pieza
+              <InfoTooltip text="Lo que te pagaron por cada pieza. Se llena con el precio del tipo de cliente; cámbialo si diste otro precio." />
+            </label>
+            <input id="sell-price" v-model="sellForm.unit_price" type="number" min="0" step="0.01" :class="inputCls" />
+          </div>
+        </div>
+        <p class="text-sm text-fg mt-3">Total: {{ formatMXN(sellTotal) }}</p>
+        <p :class="['text-xs', sellProfit >= 0 ? 'text-success' : 'text-danger']">
+          Ganancia: {{ formatMXN(sellProfit) }}<span v-if="sellProfit < 0"> · abajo del costo</span>
+        </p>
+        <p v-if="sellError" class="text-danger text-xs mt-2">{{ sellError }}</p>
+        <div class="flex gap-2 mt-4">
+          <AppButton variant="ghost" class="flex-1" @click="sellingProduct = null">Cancelar</AppButton>
+          <AppButton class="flex-1" :loading="selling" @click="handleSell">Registrar venta</AppButton>
         </div>
       </div>
     </div>
@@ -765,6 +833,81 @@ async function handleSave() {
 }
 
 // --- Eliminar ---
+// --- Ventas de existencia ---
+interface StockSale { id: string; product: string | null; product_name: string; quantity: number; unit_price: string; unit_cost: string; tier_name: string; sold_at: string }
+const sales = ref<StockSale[]>([])
+const sellingProduct = ref<Product | null>(null)
+const sellForm = ref({ quantity: 1, tier_name: '', unit_price: '' })
+const selling = ref(false)
+const sellError = ref('')
+const undoingSale = ref<string | null>(null)
+const sellTotal = computed(() => (Number(sellForm.value.quantity) || 0) * (Number(sellForm.value.unit_price) || 0))
+const sellProfit = computed(() =>
+  sellingProduct.value ? sellTotal.value - (Number(sellForm.value.quantity) || 0) * Number(sellingProduct.value.pricing.cost) : 0,
+)
+
+async function loadSales() {
+  try {
+    sales.value = (await api.get('/admin/catalog/sales/')).data.data
+  } catch {
+    sales.value = [] // ponytail: la lista es secundaria; si falla, el catálogo sigue usable
+  }
+}
+
+function openSell(p: Product) {
+  const first = p.pricing.tiers[0]
+  sellForm.value = { quantity: 1, tier_name: first?.name ?? '', unit_price: first ? trimDecimal(first.price) : '' }
+  sellError.value = ''
+  sellingProduct.value = p
+}
+
+function applyTierPrice() {
+  const tier = sellingProduct.value?.pricing.tiers.find((t) => t.name === sellForm.value.tier_name)
+  if (tier) sellForm.value.unit_price = trimDecimal(tier.price)
+}
+
+async function handleSell() {
+  const p = sellingProduct.value
+  if (!p || selling.value) return
+  const quantity = Number(sellForm.value.quantity)
+  if (!Number.isInteger(quantity) || quantity < 1) { sellError.value = 'Escribe cuántas piezas vendiste (al menos 1).'; return }
+  if (quantity > p.stock_quantity) { sellError.value = `Solo hay ${p.stock_quantity} en existencia.`; return }
+  if (sellForm.value.unit_price === '' || Number(sellForm.value.unit_price) < 0) { sellError.value = 'Escribe el precio por pieza.'; return }
+  selling.value = true
+  sellError.value = ''
+  try {
+    await api.post(`/admin/catalog/products/${p.id}/sell/`, {
+      quantity,
+      unit_price: Number(sellForm.value.unit_price).toFixed(2),
+      tier_name: sellForm.value.tier_name,
+    })
+    p.stock_quantity -= quantity
+    sellingProduct.value = null
+    toast.show(`Venta registrada: ${quantity} × ${p.name}.`, 'success')
+    await loadSales()
+  } catch (err) {
+    sellError.value = extractErrorMessage(err, 'No se pudo registrar la venta.')
+  } finally {
+    selling.value = false
+  }
+}
+
+async function undoSale(s: StockSale) {
+  if (undoingSale.value) return
+  undoingSale.value = s.id
+  try {
+    await api.delete(`/admin/catalog/sales/${s.id}/`)
+    const product = products.value.find((p) => p.id === s.product)
+    if (product) product.stock_quantity += s.quantity
+    toast.show('Venta deshecha: las piezas regresaron a la existencia.', 'success')
+    await loadSales()
+  } catch (err) {
+    toast.show(extractErrorMessage(err, 'No se pudo deshacer la venta.'), 'error')
+  } finally {
+    undoingSale.value = null
+  }
+}
+
 const deletingProduct = ref<Product | null>(null)
 const deleting = ref(false)
 const deleteError = ref('')
@@ -786,7 +929,7 @@ async function handleDelete() {
 
 watch(seasonFilter, () => loadProducts())
 onMounted(async () => {
-  await loadProducts()
+  await Promise.all([loadProducts(), loadSales()])
   try {
     const [materialsRes, printersRes] = await Promise.all([listMaterials({ active_only: true }), listPrinters(true)])
     materials.value = materialsRes.results

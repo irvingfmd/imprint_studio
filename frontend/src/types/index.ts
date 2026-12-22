@@ -272,7 +272,7 @@ export interface DashboardMetrics {
   monthly_revenue: string
   monthly_profit: string
   monthly_profit_per_hour: string | null
-  profit_by_month: { month: string; profit: string; print_hours: string; profit_per_hour: string | null; orders: number }[]
+  profit_by_month: { month: string; profit: string; print_hours: string; profit_per_hour: string | null; orders: number; stock_sales: number }[]
   revenue_by_month: { month: string; revenue: string }[]
   orders_this_month: number
   orders_prev_month: number

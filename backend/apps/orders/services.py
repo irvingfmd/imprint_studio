@@ -179,6 +179,8 @@ def real_profit_by_month(since) -> list[dict]:
     (subtotal: material, luz, mano de obra, acabado, empaque, riesgo, depreciación y envío).
     A diferencia de `profit_amount`, sí descuenta los descuentos aplicados al aceptar.
     Solo cuenta pedidos DELIVERED: lo que ya salió de la impresora y se entregó.
+    También suma las ventas de piezas en existencia (catálogo): (precio − costo congelado) × piezas,
+    sin restar IVA (se venden a precio final, sin factura).
     ponytail: la mano de obra cuenta como costo aunque la hagas tú; si quieres verla
     como ganancia propia, súmala aparte.
     """
@@ -206,16 +208,39 @@ def real_profit_by_month(since) -> list[dict]:
         )
         .order_by("month")
     )
-    result = []
+    from apps.catalog.models import StockSale
+
+    months: dict = {}
     for r in rows:
-        profit = (r["profit"] or Decimal("0")).quantize(Decimal("0.01"))
-        hours = r["hours"] or Decimal("0")
+        months[r["month"]] = {"profit": r["profit"] or Decimal("0"), "hours": r["hours"] or Decimal("0"), "orders": r["orders"], "stock_sales": 0}
+    sale_rows = (
+        StockSale.objects.filter(sold_at__gte=since)
+        .annotate(month=TruncMonth("sold_at"))
+        .values("month")
+        .annotate(
+            profit=Sum((F("unit_price") - F("unit_cost")) * F("quantity")),
+            hours=Sum(F("print_hours_per_piece") * F("quantity")),
+            sales=Count("id"),
+        )
+    )
+    for r in sale_rows:
+        m = months.setdefault(r["month"], {"profit": Decimal("0"), "hours": Decimal("0"), "orders": 0, "stock_sales": 0})
+        m["profit"] += r["profit"] or Decimal("0")
+        m["hours"] += r["hours"] or Decimal("0")
+        m["stock_sales"] = r["sales"]
+
+    result = []
+    for month in sorted(months):
+        m = months[month]
+        profit = Decimal(m["profit"]).quantize(Decimal("0.01"))
+        hours = Decimal(m["hours"]).quantize(Decimal("0.01"))
         per_hour = (profit / hours).quantize(Decimal("0.01")) if hours > 0 else None
         result.append({
-            "month": r["month"].strftime("%Y-%m"),
+            "month": month.strftime("%Y-%m"),
             "profit": str(profit),
             "print_hours": str(hours),
             "profit_per_hour": str(per_hour) if per_hour is not None else None,
-            "orders": r["orders"],
+            "orders": m["orders"],
+            "stock_sales": m["stock_sales"],
         })
     return result

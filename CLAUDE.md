@@ -2205,6 +2205,14 @@ de próxima fecha del dashboard no se restauró.
 cada producto del catálogo (`PUT /admin/catalog/products/{id}/` con `stock_quantity`). Sin pedido
 mínimo para estas piezas (ver `docs/business/07-market-ceiling.md`).
 
+### Venta de piezas en existencia ✅ (completo — 2026-12-22)
+
+`StockSale` (app `catalog`, migración `0004`): botón "Vender" en cada producto (piezas, tipo de cliente,
+precio por pieza). `sell_from_stock()` bloquea la fila, valida existencia y congela costo y horas;
+`undo_stock_sale()` regresa las piezas. Endpoints: `POST /admin/catalog/products/{id}/sell/`,
+`GET /admin/catalog/sales/` (últimas 20), `DELETE /admin/catalog/sales/{id}/`. Suman a ingresos y a la
+ganancia real del dashboard (precio − costo, sin restar IVA).
+
 ### Plan de impresión por día ✅ (completo — 2026-12-22)
 
 `QuotePiecesEditor.vue`: si las placas marcadas (× copias) pasan de un día de impresora, muestra

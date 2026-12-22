@@ -190,3 +190,47 @@ def test_vista_previa_calcula_sin_guardar(admin_client):
     assert [t["name"] for t in tiers] == ["Público", "Amigos", "Familiares", "Mayoreo"]
     assert str(tiers[0]["margin"]) == "200.00"
     assert Product.objects.count() == 0
+
+
+@pytest.mark.django_db
+class TestStockSales:
+    def _product(self, stock=3):
+        product = _make_bauble()
+        product.stock_quantity = stock
+        product.save()
+        return product
+
+    def test_vender_resta_existencia_y_congela_costo(self, admin_client):
+        product = self._product()
+        resp = admin_client.post(f"{PRODUCTS_URL}{product.id}/sell/", {"quantity": 2, "unit_price": "50.00", "tier_name": "Público"}, format="json")
+        assert resp.status_code == 201
+        product.refresh_from_db()
+        assert product.stock_quantity == 1
+        assert Decimal(resp.data["data"]["unit_cost"]) > 0
+
+    def test_no_vende_mas_de_lo_que_hay(self, admin_client):
+        product = self._product(stock=1)
+        resp = admin_client.post(f"{PRODUCTS_URL}{product.id}/sell/", {"quantity": 2, "unit_price": "50.00"}, format="json")
+        assert resp.status_code == 400
+        assert "Solo hay 1" in resp.data["message"]
+
+    def test_deshacer_regresa_las_piezas(self, admin_client):
+        product = self._product()
+        sale_id = admin_client.post(f"{PRODUCTS_URL}{product.id}/sell/", {"quantity": 2, "unit_price": "50.00"}, format="json").data["data"]["id"]
+        assert admin_client.get("/api/v1/admin/catalog/sales/").data["data"][0]["id"] == sale_id
+        assert admin_client.delete(f"/api/v1/admin/catalog/sales/{sale_id}/").status_code == 200
+        product.refresh_from_db()
+        assert product.stock_quantity == 3
+
+    def test_venta_suma_al_dashboard(self, admin_client):
+        product = self._product()
+        sale = admin_client.post(f"{PRODUCTS_URL}{product.id}/sell/", {"quantity": 2, "unit_price": "50.00"}, format="json").data["data"]
+        data = admin_client.get("/api/v1/admin/dashboard/").data["data"]
+        expected = (Decimal("50.00") - Decimal(sale["unit_cost"])) * 2
+        assert Decimal(data["monthly_profit"]) == expected
+        assert Decimal(data["monthly_revenue"]) == Decimal("100.00")
+        assert data["profit_by_month"][-1]["stock_sales"] == 1
+
+    def test_cliente_no_puede_vender(self, auth_client):
+        product = self._product()
+        assert auth_client.post(f"{PRODUCTS_URL}{product.id}/sell/", {"quantity": 1, "unit_price": "5"}, format="json").status_code == 403
