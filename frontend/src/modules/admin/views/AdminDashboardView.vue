@@ -90,9 +90,11 @@
           <div v-for="item in data.profit_by_month" :key="item.month" class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-sm">
             <span class="text-line w-16 shrink-0">{{ formatMonth(item.month) }}</span>
             <span class="text-line/70 text-xs">{{ item.orders }} pedido{{ item.orders === 1 ? '' : 's' }} · {{ Number(item.print_hours) }} h</span>
-            <span class="font-medium text-fg ml-auto">{{ formatMXN(item.profit) }}</span>
-            <span :class="['text-xs w-28 text-right', item.profit_per_hour !== null && Number(item.profit_per_hour) >= MIN_PROFIT_PER_HOUR ? 'text-success' : 'text-danger']">
-              {{ item.profit_per_hour !== null ? `${formatMXN(item.profit_per_hour)}/h` : '—' }}
+            <span class="ml-auto flex flex-col sm:flex-row sm:items-baseline sm:gap-6 text-right">
+              <span class="font-medium text-fg">{{ formatMXN(item.profit) }}</span>
+              <span :class="['text-xs sm:w-24', item.profit_per_hour !== null && Number(item.profit_per_hour) >= MIN_PROFIT_PER_HOUR ? 'text-success' : 'text-danger']">
+                {{ item.profit_per_hour !== null ? `${formatMXN(item.profit_per_hour)}/h` : '—' }}
+              </span>
             </span>
           </div>
         </div>
