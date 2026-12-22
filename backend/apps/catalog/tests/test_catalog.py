@@ -168,6 +168,12 @@ class TestViews:
         assert admin_client.delete(url).status_code == 200
         assert admin_client.get(url).status_code == 404
 
+    def test_existencia_se_actualiza_y_no_acepta_negativos(self, admin_client):
+        product = _make_bauble()
+        url = f"{PRODUCTS_URL}{product.id}/"
+        assert admin_client.put(url, {"stock_quantity": 5}, format="json").data["data"]["stock_quantity"] == 5
+        assert admin_client.put(url, {"stock_quantity": -1}, format="json").status_code == 400
+
 
 
 

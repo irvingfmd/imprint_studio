@@ -50,6 +50,7 @@ class ProductSerializer(serializers.ModelSerializer):
             "labor_minutes_per_piece",
             "extra_cost_per_piece",
             "bundles",
+            "stock_quantity",
             "notes",
             "is_active",
             "pricing",

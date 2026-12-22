@@ -87,6 +87,28 @@
               Costo real: {{ formatMXN(p.pricing.cost) }}
               <InfoTooltip text="Lo que te cuesta producir una pieza: material + luz + desgaste de la impresora + % de fallas + tu tiempo + extras. Las tarifas salen de Configuración." />
             </p>
+            <div class="flex items-center gap-2 mt-2">
+              <span class="inline-flex items-center gap-1 text-xs text-line">
+                En existencia
+                <InfoTooltip text="Piezas ya impresas listas para vender. Súmale al terminar de imprimir y réstale al vender. No llevan pedido mínimo." />
+              </span>
+              <button
+                type="button"
+                :aria-label="`Restar una pieza de ${p.name}`"
+                :title="p.stock_quantity === 0 ? 'No hay piezas que restar' : undefined"
+                :disabled="p.stock_quantity === 0 || stockSaving === p.id"
+                class="w-7 h-7 rounded border border-line/30 text-fg hover:border-brand disabled:opacity-40 disabled:cursor-not-allowed"
+                @click="changeStock(p, -1)"
+              >−</button>
+              <span :class="['text-sm font-semibold w-8 text-center', p.stock_quantity > 0 ? 'text-fg' : 'text-line/70']" aria-live="polite">{{ p.stock_quantity }}</span>
+              <button
+                type="button"
+                :aria-label="`Sumar una pieza a ${p.name}`"
+                :disabled="stockSaving === p.id"
+                class="w-7 h-7 rounded border border-line/30 text-fg hover:border-brand disabled:opacity-40"
+                @click="changeStock(p, 1)"
+              >+</button>
+            </div>
           </div>
           <dl class="flex flex-wrap gap-x-4 gap-y-2 text-right">
             <div v-for="t in p.pricing.tiers" :key="t.name">
@@ -390,6 +412,7 @@ interface Product {
   labor_minutes_per_piece: string
   extra_cost_per_piece: string
   bundles: { pieces: number; discount_percentage: string }[]
+  stock_quantity: number
   notes: string
   is_active: boolean
   pricing: { cost: string; tiers: TierPrice[]; bundles: BundlePrice[] }
@@ -659,6 +682,23 @@ function openEditModal(p: Product) {
   }
   resetFileState()
   showFormModal.value = true
+}
+
+const stockSaving = ref<string | null>(null)
+
+async function changeStock(p: Product, delta: number) {
+  if (stockSaving.value) return
+  const next = p.stock_quantity + delta
+  if (next < 0) return
+  stockSaving.value = p.id
+  try {
+    await api.put(`/admin/catalog/products/${p.id}/`, { stock_quantity: next })
+    p.stock_quantity = next
+  } catch (e) {
+    toast.show(extractErrorMessage(e, 'No se pudo actualizar la existencia.'), 'error')
+  } finally {
+    stockSaving.value = null
+  }
 }
 
 async function handleSave() {

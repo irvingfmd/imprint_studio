@@ -51,6 +51,8 @@ class Product(BaseModel):
     total_grams = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
     total_print_hours = models.DecimalField(max_digits=10, decimal_places=3, null=True, blank=True)
     total_pieces = models.PositiveIntegerField(null=True, blank=True)
+    # Piezas ya impresas y listas para vender (sin pedido mínimo, ver 07-market-ceiling.md).
+    stock_quantity = models.PositiveIntegerField(default=0)
     notes = models.TextField(blank=True, default="")
     is_active = models.BooleanField(default=True)
 
