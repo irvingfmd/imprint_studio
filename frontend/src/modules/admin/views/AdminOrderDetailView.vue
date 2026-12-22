@@ -850,7 +850,7 @@ import InfoTooltip from '@/components/ui/InfoTooltip.vue'
 import ProfitPerHour from '@/components/ui/ProfitPerHour.vue'
 import MinOrderNotice from '@/components/ui/MinOrderNotice.vue'
 import ClientTierPicker, { type ClientTierOption } from '@/components/ui/ClientTierPicker.vue'
-import FinishLevelPicker, { suggestedFinishMinutes } from '@/components/ui/FinishLevelPicker.vue'
+import FinishLevelPicker, { finishMinutes } from '@/components/ui/FinishLevelPicker.vue'
 import QuotePiecesEditor, { type PieceDraft } from '@/components/ui/QuotePiecesEditor.vue'
 import { piecesToItems, hoursToDhm } from '@/utils/quoteItems'
 import { openWhatsAppWeb } from '@/utils/whatsapp'
@@ -1441,10 +1441,12 @@ async function handleDownloadClientPDF() {
 // Llena peso y tiempo con lo que trae el .gcode.3mf (todas las placas sumadas).
 const sliceColorCount = ref(0)
 const clientTiers = ref<ClientTierOption[]>([])
-function fillFromSlice({ grams, hours, colors, supports }: { grams: number; hours: number; colors: string[]; supports: boolean }) {
+function fillFromSlice({ grams, hours, colors, supports, supportPieces }: { grams: number; hours: number; colors: string[]; supports: boolean; supportPieces: number }) {
   sliceColorCount.value = colors.length
+  sliceSupportPieces.value = supportPieces
   // Con soportes, el acabado mínimo es Básico (incluye quitarlos): Crudo no cobraría ese tiempo.
   if (supports && quoteForm.value.finish_level < 1) quoteForm.value.finish_level = 1
+  else if (supports) prefillFinishMinutes(quoteForm.value.finish_level)
   const t = hoursToDhm(hours)
   quoteForm.value.weight_grams = String(Math.round(grams * 100) / 100)
   quoteForm.value.print_time_days = t.days
@@ -1546,11 +1548,14 @@ async function handleRejectQuote() {
 }
 // Al cambiar el nivel de acabado, precarga los minutos de "Post-procesado" con el tiempo típico
 // del nivel; el admin los puede corregir a mano (pieza grande = más tiempo).
-watch(() => quoteForm.value.finish_level, (level) => {
+// Piezas con soportes del último .gcode.3mf leído: suben los minutos sugeridos.
+const sliceSupportPieces = ref(0)
+watch(() => quoteForm.value.finish_level, (level) => prefillFinishMinutes(level))
+function prefillFinishMinutes(level: number) {
   const task = laborTaskTypes.value.find((t) => /post/i.test(t.name))
   if (!task) return
-  const minutes = suggestedFinishMinutes(level)
+  const minutes = finishMinutes(level, sliceSupportPieces.value)
   quoteForm.value.labor_minutes[task.id] = String(quoteForm.value.labor_unit === 'hrs' ? Number((minutes / 60).toFixed(2)) : minutes)
-})
+}
 
 </script>

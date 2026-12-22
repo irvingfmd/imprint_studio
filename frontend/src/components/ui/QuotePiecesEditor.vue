@@ -112,6 +112,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { PRINT_HOURS_PER_DAY, planPlatesByDay } from '@/utils/pricingRules'
+import { SUPPORT_MINUTES_PER_PIECE } from '@/components/ui/FinishLevelPicker.vue'
 import api from '@/services/api'
 import AppInput from '@/components/ui/AppInput.vue'
 import InfoTooltip from '@/components/ui/InfoTooltip.vue'
@@ -151,7 +152,7 @@ const props = defineProps<{ modelValue: PieceDraft[] }>()
 const emit = defineEmits<{
   'update:modelValue': [value: PieceDraft[]]
   /** Peso, horas y colores de todas las placas del archivo, para llenar el formulario. */
-  filled: [value: { grams: number; hours: number; colors: string[]; supports: boolean }]
+  filled: [value: { grams: number; hours: number; colors: string[]; supports: boolean; supportPieces: number }]
 }>()
 
 const parsing = ref(false)
@@ -205,9 +206,16 @@ function describeDay(plates: PlannedPlate[]): string {
     .join(' · ')
 }
 const hasSupports = () => files.value.some((file) => selectedPlates(file).some((pl) => pl.has_supports))
+// Piezas que salen de placas con soportes (× copias del archivo): cada una hay que limpiarla.
+const supportPieces = () =>
+  files.value.reduce(
+    (sum, file) => sum + file.copies * selectedPlates(file).filter((pl) => pl.has_supports).reduce((n, pl) => n + pl.object_names.length, 0),
+    0,
+  )
+
 function supportsNote(): string {
   const plates = files.value.flatMap((file) => selectedPlates(file).filter((pl) => pl.has_supports).map((pl) => pl.plate))
-  return plates.length ? ` Lleva soportes (placa ${plates.join(', ')}): subí el acabado a Básico para cobrar el tiempo de quitarlos.` : ''
+  return plates.length ? ` Lleva soportes (placa ${plates.join(', ')}): subí el acabado a Básico y sugerí ${SUPPORT_MINUTES_PER_PIECE} min por pieza (${supportPieces()} piezas) para quitarlos.` : ''
 }
 
 function formatHours(hours: number): string {
@@ -224,7 +232,7 @@ function recompute() {
     summary.value = files.value.length ? 'Ninguna placa marcada: marca al menos una para cotizar.' : ''
     colors.value = []
     emit('update:modelValue', [])
-    if (files.value.length) emit('filled', { grams: 0, hours: 0, colors: [], supports: false })
+    if (files.value.length) emit('filled', { grams: 0, hours: 0, colors: [], supports: false, supportPieces: 0 })
     return
   }
   const byName = new Map<string, PieceDraft>()
@@ -245,7 +253,7 @@ function recompute() {
   }
   emit('update:modelValue', [...byName.values()])
   colors.value = [...new Set(files.value.flatMap((file) => selectedPlates(file).flatMap((pl) => pl.colors ?? [])))]
-  emit('filled', { grams, hours, colors: colors.value, supports: hasSupports() })
+  emit('filled', { grams, hours, colors: colors.value, supports: hasSupports(), supportPieces: supportPieces() })
   summary.value = `Total: ${formatGrams(grams)} · ${formatHours(hours)}. Ya llené peso y tiempo.${supportsNote()}`
 }
 
@@ -281,7 +289,7 @@ function refillFromPieces(items: PieceDraft[]) {
     grams += quantity * (Number(item.grams) || 0)
     hours += quantity * (item.hours ?? 0)
   }
-  emit('filled', { grams, hours, colors: colors.value, supports: hasSupports() })
+  emit('filled', { grams, hours, colors: colors.value, supports: hasSupports(), supportPieces: supportPieces() })
   summary.value = `Total: ${formatGrams(grams)} · ${formatHours(hours)} (suma de cada pieza × su cantidad). Ya llené peso y tiempo.`
 }
 

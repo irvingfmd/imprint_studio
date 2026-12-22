@@ -64,4 +64,17 @@ export const FINISH_LEVELS: FinishLevel[] = [
 export function suggestedFinishMinutes(level: number): number {
   return FINISH_LEVELS[level]?.suggestedMinutes ?? 0
 }
+
+// Quitar soportes: ~5 min por pieza, "o más, depende la pieza" (dato del dueño, 2026-12-22).
+export const SUPPORT_MINUTES_PER_PIECE = 5
+
+/**
+ * Minutos sugeridos de "Post-procesado": los del nivel, o 5 min por cada pieza con soportes
+ * si eso da más (20 fichas con soportes no se limpian en 10 min).
+ * ponytail: el mayor de los dos, no la suma; es un piso, el admin lo sube a mano si la pieza es difícil.
+ */
+export function finishMinutes(level: number, supportPieces: number): number {
+  const base = suggestedFinishMinutes(level)
+  return level >= 1 ? Math.max(base, supportPieces * SUPPORT_MINUTES_PER_PIECE) : base
+}
 </script>

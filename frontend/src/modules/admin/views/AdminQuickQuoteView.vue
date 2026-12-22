@@ -250,7 +250,7 @@ import InfoTooltip from '@/components/ui/InfoTooltip.vue'
 import ProfitPerHour from '@/components/ui/ProfitPerHour.vue'
 import MinOrderNotice from '@/components/ui/MinOrderNotice.vue'
 import ClientTierPicker, { type ClientTierOption } from '@/components/ui/ClientTierPicker.vue'
-import FinishLevelPicker, { suggestedFinishMinutes } from '@/components/ui/FinishLevelPicker.vue'
+import FinishLevelPicker, { finishMinutes } from '@/components/ui/FinishLevelPicker.vue'
 import { IconUsers, IconXMark, IconDocumentText, IconCurrencyDollar } from '@/components/ui/icons'
 import CostDonut from '@/components/ui/CostDonut.vue'
 import { quoteCostSegments } from '@/utils/costSegments'
@@ -464,10 +464,12 @@ onBeforeUnmount(() => clearTimeout(calcTimer))
 // Llena peso y tiempo con lo que trae el .gcode.3mf (todas las placas sumadas).
 const sliceColorCount = ref(0)
 const clientTiers = ref<ClientTierOption[]>([])
-function fillFromSlice({ grams, hours, colors, supports }: { grams: number; hours: number; colors: string[]; supports: boolean }) {
+function fillFromSlice({ grams, hours, colors, supports, supportPieces }: { grams: number; hours: number; colors: string[]; supports: boolean; supportPieces: number }) {
   sliceColorCount.value = colors.length
+  sliceSupportPieces.value = supportPieces
   // Con soportes, el acabado mínimo es Básico (incluye quitarlos): Crudo no cobraría ese tiempo.
   if (supports && form.value.finish_level < 1) form.value.finish_level = 1
+  else if (supports) prefillFinishMinutes(form.value.finish_level)
   const t = hoursToDhm(hours)
   form.value.weight_grams = String(Math.round(grams * 100) / 100)
   form.value.print_time_days = t.days
@@ -514,11 +516,14 @@ async function handleDownload(copy?: 'client') {
 }
 // Al cambiar el nivel de acabado, precarga los minutos de "Post-procesado" con el tiempo típico
 // del nivel; el admin los puede corregir a mano (pieza grande = más tiempo).
-watch(() => form.value.finish_level, (level) => {
+// Piezas con soportes del último .gcode.3mf leído: suben los minutos sugeridos.
+const sliceSupportPieces = ref(0)
+watch(() => form.value.finish_level, (level) => prefillFinishMinutes(level))
+function prefillFinishMinutes(level: number) {
   const task = laborTaskTypes.value.find((t) => /post/i.test(t.name))
   if (!task) return
-  const minutes = suggestedFinishMinutes(level)
+  const minutes = finishMinutes(level, sliceSupportPieces.value)
   form.value.labor_minutes[task.id] = String(form.value.labor_unit === 'hrs' ? Number((minutes / 60).toFixed(2)) : minutes)
-})
+}
 
 </script>
