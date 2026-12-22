@@ -2205,6 +2205,8 @@ de próxima fecha del dashboard no se restauró.
 cada producto del catálogo (`PUT /admin/catalog/products/{id}/` con `stock_quantity`). Sin pedido
 mínimo para estas piezas (ver `docs/business/07-market-ceiling.md`).
 
+
+
 ### Tipos de cliente editables ✅ (completo — 2026-12-04)
 
 Los 3 márgenes fijos (Público/Conocidos/Mayoreo en `BusinessConfig`) pasan a un catálogo

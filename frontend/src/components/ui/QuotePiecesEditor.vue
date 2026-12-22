@@ -63,6 +63,18 @@
 
     <template v-if="summary">
       <p class="text-xs text-line/70">{{ summary }}</p>
+      <!-- Plan por día: solo cuando el trabajo no cabe en un día de impresora -->
+      <div v-if="platePlan.length > 1" class="text-xs mt-2 mb-1">
+        <p class="inline-flex items-center gap-1 text-fg font-medium">
+          Plan de impresión: {{ platePlan.length }} días
+          <InfoTooltip :text="`Placas en el orden del archivo, en días de hasta ${PRINT_HOURS_PER_DAY} h de impresora (lo que rinde un día real según tu historial de Bambu Studio). Una placa no se parte: si no cabe, pasa al día siguiente. La fecha de entrega ya suma fallas e imprevistos.`" />
+        </p>
+        <ol class="mt-1 space-y-0.5 text-line/70">
+          <li v-for="(day, d) in platePlan" :key="d">
+            Día {{ d + 1 }}: {{ day.plates.map((pl) => pl.label).join(', ') }} · {{ formatHours(day.hours) }}
+          </li>
+        </ol>
+      </div>
       <p class="flex flex-wrap items-center gap-1.5 text-xs text-line/70 mt-1 mb-2">
         <span
           v-for="color in colors"
@@ -98,7 +110,8 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
+import { PRINT_HOURS_PER_DAY, planPlatesByDay } from '@/utils/pricingRules'
 import api from '@/services/api'
 import AppInput from '@/components/ui/AppInput.vue'
 import InfoTooltip from '@/components/ui/InfoTooltip.vue'
@@ -156,6 +169,19 @@ const selectedPlates = (file: ReadFile) => file.plates.filter((pl) => pl.selecte
 const fileGrams = (file: ReadFile) => selectedPlates(file).reduce((sum, pl) => sum + Number(pl.grams_total), 0)
 const fileHours = (file: ReadFile) => selectedPlates(file).reduce((sum, pl) => sum + Number(pl.hours_total), 0)
 
+// Cada copia de cada placa marcada, en orden, repartida en días de impresora.
+const platePlan = computed(() =>
+  planPlatesByDay(
+    files.value.flatMap((file) =>
+      Array.from({ length: Math.max(1, Math.round(Number(file.copies) || 1)) }, (_, c) =>
+        selectedPlates(file).map((pl) => ({
+          label: `${files.value.length > 1 ? `${file.name.replace(/\.gcode\.3mf$/i, '')} ` : ''}placa ${pl.plate}${file.copies > 1 ? ` (copia ${c + 1})` : ''}`,
+          hours: Number(pl.hours_total),
+        })),
+      ).flat(),
+    ),
+  ),
+)
 const hasSupports = () => files.value.some((file) => selectedPlates(file).some((pl) => pl.has_supports))
 function supportsNote(): string {
   const plates = files.value.flatMap((file) => selectedPlates(file).filter((pl) => pl.has_supports).map((pl) => pl.plate))
