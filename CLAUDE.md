@@ -2205,6 +2205,14 @@ de próxima fecha del dashboard no se restauró.
 cada producto del catálogo (`PUT /admin/catalog/products/{id}/` con `stock_quantity`). Sin pedido
 mínimo para estas piezas (ver `docs/business/07-market-ceiling.md`).
 
+### Techos de mercado en el sistema ✅ (completo — 2026-12-22)
+
+`MarketCeiling` (app `catalog`, migración `0005`, siembra el techo de Fichas): CRUD en
+`/admin/catalog/ceilings/` y pantalla `/admin/market-ceilings` (menú Catálogo). Origen A/B por fecha
+(90 días, `ceiling_origin()`). `MarketCeilingCheck.vue` en ambas pantallas de cotizar: techo registrado,
+por categoría (origen D, extremo bajo, +20 % temporada / +30 % personalizado) o escrito a mano; caso
+1/2/3 con IVA y botón "Cobrar al techo" que pone el margen exacto. Regla: `docs/business/07-market-ceiling.md`.
+
 ### Venta de piezas en existencia ✅ (completo — 2026-12-22)
 
 `StockSale` (app `catalog`, migración `0004`): botón "Vender" en cada producto (piezas, tipo de cliente,

@@ -1,9 +1,11 @@
 # Regla de techo de mercado
 
 Complementa la fórmula de costo de [05-cost-calculator.md](05-cost-calculator.md): el costo dice
-lo **mínimo** que se cobra; el techo de mercado dice lo **máximo** a lo que se vende. Por ahora se
-aplica a mano al cotizar (no está en el código de Tonko). Se construirá dentro de Tonko cuando
-haya unos 10 techos validados y la regla lleve un par de meses sin cambios.
+lo **mínimo** que se cobra; el techo de mercado dice lo **máximo** a lo que se vende. Está en
+Tonko desde el 2026-12-22: los techos se registran en **Catálogo → Techos de mercado** (sección 11)
+y al cotizar el panel "Techo de mercado" calcula origen (A/B/D, o C si lo escribes a mano), caso
+1/2/3 y el margen para cobrar justo al techo (`MarketCeilingCheck.vue`, `evaluateCeiling()` en
+`frontend/src/utils/pricingRules.ts`).
 
 Valores pendientes de definir por el dueño están marcados con **[POR DEFINIR]**.
 
@@ -131,7 +133,8 @@ contra el mínimo de $30/h.
 
 ## 11. Techos registrados
 
-Agregar una fila cada vez que se valide un producto.
+Se registran en Tonko (Catálogo → Techos de mercado), no aquí. La tabla queda como historial del
+primer techo, que ya se cargó en el sistema.
 
 | Producto | Techo por pieza | Techo por juego | Licencia | Fuente | Fecha |
 |---|---|---|---|---|---|

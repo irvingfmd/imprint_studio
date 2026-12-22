@@ -5,7 +5,7 @@ from typing import Any
 
 from rest_framework import serializers
 
-from .models import Product, StockSale
+from .models import MarketCeiling, Product, StockSale
 from .services import calculate_product_prices
 
 
@@ -92,3 +92,20 @@ class StockSaleSerializer(serializers.ModelSerializer):
     class Meta:
         model = StockSale
         fields = ["id", "product", "product_name", "quantity", "unit_price", "unit_cost", "tier_name", "sold_at"]
+
+
+class MarketCeilingSerializer(serializers.ModelSerializer):
+    origin = serializers.SerializerMethodField()
+
+    class Meta:
+        model = MarketCeiling
+        fields = ["id", "name", "price_per_piece", "licensed", "source", "observed_on", "notes", "origin"]
+        read_only_fields = ["id"]
+        extra_kwargs = {"price_per_piece": {"min_value": Decimal("0.01")}}
+
+    def get_origin(self, obj: MarketCeiling) -> str:
+        from django.utils import timezone
+
+        from .services import ceiling_origin
+
+        return ceiling_origin(obj.observed_on, timezone.localdate())

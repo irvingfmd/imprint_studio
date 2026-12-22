@@ -200,3 +200,12 @@ def undo_stock_sale(sale_id) -> None:
             product.stock_quantity += sale.quantity
             product.save(update_fields=["stock_quantity", "updated_at"])
         sale.delete()
+
+
+# Un techo de más de 3 meses se usa pero se marca POR ACTUALIZAR (07-market-ceiling.md, sección 2).
+CEILING_FRESH_DAYS = 90
+
+
+def ceiling_origin(observed_on: date, today: date) -> str:
+    """Origen A (validado hace menos de 3 meses) o B (más viejo, POR ACTUALIZAR)."""
+    return "A" if (today - observed_on).days <= CEILING_FRESH_DAYS else "B"

@@ -16,6 +16,7 @@ const router = createRouter({
         { path: 'orders', name: 'admin-orders', component: () => import('@/modules/admin/views/AdminOrderListView.vue') },
         { path: 'orders/new', name: 'admin-order-create', component: () => import('@/modules/admin/views/AdminOrderCreateView.vue') },
         { path: 'quick-quote', name: 'admin-quick-quote', component: () => import('@/modules/admin/views/AdminQuickQuoteView.vue') },
+        { path: 'market-ceilings', name: 'admin-market-ceilings', component: () => import('@/modules/admin/views/AdminMarketCeilingsView.vue') },
         { path: 'catalog', name: 'admin-catalog', component: () => import('@/modules/admin/views/AdminCatalogView.vue') },
         { path: 'model-generator', name: 'admin-model-generator', component: () => import('@/modules/admin/views/AdminModelGeneratorView.vue') },
         { path: 'orders/:id', name: 'admin-order-detail', component: () => import('@/modules/admin/views/AdminOrderDetailView.vue') },

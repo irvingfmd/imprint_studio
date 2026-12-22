@@ -234,3 +234,29 @@ class TestStockSales:
     def test_cliente_no_puede_vender(self, auth_client):
         product = self._product()
         assert auth_client.post(f"{PRODUCTS_URL}{product.id}/sell/", {"quantity": 1, "unit_price": "5"}, format="json").status_code == 403
+
+
+@pytest.mark.django_db
+class TestMarketCeilings:
+    URL = "/api/v1/admin/catalog/ceilings/"
+
+    def test_crear_listar_y_origen_por_fecha(self, admin_client):
+        from django.utils import timezone
+
+        today = timezone.localdate()
+        admin_client.post(self.URL, {"name": "Llavero", "price_per_piece": "45", "observed_on": str(today)}, format="json")
+        old = admin_client.post(self.URL, {"name": "Figura", "price_per_piece": "120", "observed_on": "2025-01-01"}, format="json")
+        assert old.status_code == 201
+        origins = {c["name"]: c["origin"] for c in admin_client.get(self.URL).data["data"]}
+        assert origins["Llavero"] == "A"
+        assert origins["Figura"] == "B"
+
+    def test_valida_precio_y_borra(self, admin_client):
+        assert admin_client.post(self.URL, {"name": "X", "price_per_piece": "0", "observed_on": "2026-12-01"}, format="json").status_code == 400
+        cid = admin_client.post(self.URL, {"name": "X", "price_per_piece": "5", "observed_on": "2026-12-01"}, format="json").data["data"]["id"]
+        assert admin_client.put(f"{self.URL}{cid}/", {"licensed": True}, format="json").data["data"]["licensed"] is True
+        assert admin_client.delete(f"{self.URL}{cid}/").status_code == 200
+        assert admin_client.delete(f"{self.URL}{cid}/").status_code == 404
+
+    def test_cliente_sin_acceso(self, auth_client):
+        assert auth_client.get(self.URL).status_code == 403

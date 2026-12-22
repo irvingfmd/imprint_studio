@@ -187,6 +187,15 @@
       </p>
       <ProfitPerHour v-if="preview" :profit="preview.profit_amount" :hours="printTimeHours" />
       <MinOrderNotice v-if="preview" :total="preview.total_price" />
+      <MarketCeilingCheck
+        v-if="preview"
+        :cost="preview.subtotal"
+        :tax-amount="preview.tax_amount"
+        :total-price="preview.total_price"
+        :rounding-adjustment="preview.rounding_adjustment"
+        :pieces="form.items.reduce((n, i) => n + (Number(i.quantity) || 0), 0) || 1"
+        @use-margin="form.profit_margin_percentage = $event"
+      />
       <p v-if="preview?.delivery_days_max" class="text-xs text-line mt-0.5">
         Entrega: {{ preview.delivery_days_min }} a {{ preview.delivery_days_max }} días hábiles tras el anticipo
       </p>
@@ -249,6 +258,7 @@ import AppAlert from '@/components/ui/AppAlert.vue'
 import InfoTooltip from '@/components/ui/InfoTooltip.vue'
 import ProfitPerHour from '@/components/ui/ProfitPerHour.vue'
 import MinOrderNotice from '@/components/ui/MinOrderNotice.vue'
+import MarketCeilingCheck from '@/components/ui/MarketCeilingCheck.vue'
 import ClientTierPicker, { type ClientTierOption } from '@/components/ui/ClientTierPicker.vue'
 import FinishLevelPicker, { finishMinutes } from '@/components/ui/FinishLevelPicker.vue'
 import { IconUsers, IconXMark, IconDocumentText, IconCurrencyDollar } from '@/components/ui/icons'

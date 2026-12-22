@@ -148,3 +148,51 @@ class AdminStockSaleDetailView(APIView):
         except LookupError as exc:
             return error_response(str(exc), status_code=status.HTTP_404_NOT_FOUND)
         return success_response(message="Sale undone")
+
+
+class AdminMarketCeilingListCreateView(APIView):
+    """GET/POST /api/v1/admin/catalog/ceilings/ — techos de mercado registrados."""
+
+    permission_classes = [IsAuthenticated, IsAdmin]
+
+    def get(self, request):
+        from .models import MarketCeiling
+        from .serializers import MarketCeilingSerializer
+
+        return success_response(data=MarketCeilingSerializer(MarketCeiling.objects.all(), many=True).data, message="Ceilings retrieved")
+
+    def post(self, request):
+        from .serializers import MarketCeilingSerializer
+
+        serializer = MarketCeilingSerializer(data=request.data)
+        if not serializer.is_valid():
+            return error_response("Validation error", errors=serializer.errors)
+        serializer.save()
+        return created_response(data=serializer.data, message="Ceiling created")
+
+
+class AdminMarketCeilingDetailView(APIView):
+    """PUT/DELETE /api/v1/admin/catalog/ceilings/{ceiling_id}/."""
+
+    permission_classes = [IsAuthenticated, IsAdmin]
+
+    def put(self, request, ceiling_id):
+        from .models import MarketCeiling
+        from .serializers import MarketCeilingSerializer
+
+        ceiling = MarketCeiling.objects.filter(id=ceiling_id).first()
+        if not ceiling:
+            return error_response("Techo no encontrado.", status_code=status.HTTP_404_NOT_FOUND)
+        serializer = MarketCeilingSerializer(ceiling, data=request.data, partial=True)
+        if not serializer.is_valid():
+            return error_response("Validation error", errors=serializer.errors)
+        serializer.save()
+        return success_response(data=serializer.data, message="Ceiling updated")
+
+    def delete(self, request, ceiling_id):
+        from .models import MarketCeiling
+
+        deleted, _ = MarketCeiling.objects.filter(id=ceiling_id).delete()
+        if not deleted:
+            return error_response("Techo no encontrado.", status_code=status.HTTP_404_NOT_FOUND)
+        return success_response(message="Ceiling deleted")

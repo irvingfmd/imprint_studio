@@ -84,3 +84,21 @@ class StockSale(BaseModel):
         db_table = "catalog_stock_sales"
         ordering = ["-sold_at"]
         indexes = [models.Index(fields=["sold_at"])]
+
+
+class MarketCeiling(BaseModel):
+    """
+    Techo de mercado registrado: a cuánto se vende de verdad un producto en Tuxtla
+    (regla en docs/business/07-market-ceiling.md, secciones 2 y 11). Es por pieza y con IVA.
+    """
+
+    name = models.CharField(max_length=150)
+    price_per_piece = models.DecimalField(max_digits=10, decimal_places=2)
+    licensed = models.BooleanField(default=False)
+    source = models.CharField(max_length=200, blank=True, default="")
+    observed_on = models.DateField()
+    notes = models.TextField(blank=True, default="")
+
+    class Meta:
+        db_table = "catalog_market_ceilings"
+        ordering = ["name"]

@@ -82,6 +82,9 @@
         <SidebarLink to="/admin/catalog" :collapsed="collapsed" :active="$route.path.startsWith('/admin/catalog')" label="Productos de temporada">
           <template #icon><IconArchiveBox /></template>
         </SidebarLink>
+        <SidebarLink to="/admin/market-ceilings" :collapsed="collapsed" :active="$route.path.startsWith('/admin/market-ceilings')" label="Techos de mercado">
+          <template #icon><IconTrendingDown /></template>
+        </SidebarLink>
         <SidebarLink to="/admin/model-generator" :collapsed="collapsed" :active="$route.path.startsWith('/admin/model-generator')" label="Generar modelo 3D">
           <template #icon><IconPackage /></template>
         </SidebarLink>
@@ -158,7 +161,7 @@ import { ref, computed, onMounted, watch, h } from 'vue'
 import { useRoute, RouterLink } from 'vue-router'
 import { useAuthStore } from '@/stores/authStore'
 import { getMe } from '@/modules/auth/services/authService'
-import {
+import { IconTrendingDown,
   IconChart,
   IconPackage,
   IconBolt,

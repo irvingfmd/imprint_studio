@@ -297,6 +297,15 @@
         </p>
         <ProfitPerHour v-if="quotePreview" :profit="quotePreview.profit_amount" :hours="printTimeHours" />
         <MinOrderNotice v-if="quotePreview" :total="quotePreview.total_price" />
+        <MarketCeilingCheck
+          v-if="quotePreview"
+          :cost="quotePreview.subtotal"
+          :tax-amount="quotePreview.tax_amount"
+          :total-price="quotePreview.total_price"
+          :rounding-adjustment="quotePreview.rounding_adjustment"
+          :pieces="quoteForm.items.reduce((n, i) => n + (Number(i.quantity) || 0), 0) || order?.quantity || 1"
+          @use-margin="quoteForm.profit_margin_percentage = $event"
+        />
         <p v-if="quotePreview?.delivery_days_max" class="text-xs text-line mt-0.5">
           Entrega: {{ quotePreview.delivery_days_min }} a {{ quotePreview.delivery_days_max }} días hábiles tras el anticipo
         </p>
@@ -849,6 +858,7 @@ import StlViewer from '@/components/ui/StlViewer.vue'
 import InfoTooltip from '@/components/ui/InfoTooltip.vue'
 import ProfitPerHour from '@/components/ui/ProfitPerHour.vue'
 import MinOrderNotice from '@/components/ui/MinOrderNotice.vue'
+import MarketCeilingCheck from '@/components/ui/MarketCeilingCheck.vue'
 import ClientTierPicker, { type ClientTierOption } from '@/components/ui/ClientTierPicker.vue'
 import FinishLevelPicker, { finishMinutes } from '@/components/ui/FinishLevelPicker.vue'
 import QuotePiecesEditor, { type PieceDraft } from '@/components/ui/QuotePiecesEditor.vue'
