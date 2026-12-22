@@ -123,6 +123,10 @@ Pokémon, Grogu y cualquier personaje con derechos de autor:
 - Caso de decisión (1 / 2 / 3)
 - Ganancia por hora de impresora contra el mínimo
 - Aviso si el encargo queda abajo del pedido mínimo ($100)
+
+En el dashboard, "Ganancia real del mes" y "Ganancia real por mes" miden lo mismo con pedidos ya
+entregados: cobrado − IVA − costo (ya con descuentos), y la ganancia por hora de impresora del mes
+contra el mínimo de $30/h.
 - Aviso si el techo es **ESTIMADO** o **POR ACTUALIZAR**, o si el producto es de licencia
 
 ## 11. Techos registrados

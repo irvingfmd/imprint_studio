@@ -169,3 +169,53 @@ class InternalNoteService:
             created_by=user,
             content=content,
         )
+
+
+def real_profit_by_month(since) -> list[dict]:
+    """
+    Ganancia real de los pedidos entregados desde `since`, agrupada por mes de entrega.
+
+    Ganancia real = lo cobrado (total_price, ya con descuento y redondeo) − IVA − costo
+    (subtotal: material, luz, mano de obra, acabado, empaque, riesgo, depreciación y envío).
+    A diferencia de `profit_amount`, sí descuenta los descuentos aplicados al aceptar.
+    Solo cuenta pedidos DELIVERED: lo que ya salió de la impresora y se entregó.
+    ponytail: la mano de obra cuenta como costo aunque la hagas tú; si quieres verla
+    como ganancia propia, súmala aparte.
+    """
+    from decimal import Decimal
+
+    from django.db.models import Count, F, Sum
+    from django.db.models.functions import TruncMonth
+
+    from apps.quotes.models import Quote, QuoteStatus
+
+    rows = (
+        Quote.objects.filter(
+            quote_status=QuoteStatus.ACCEPTED,
+            is_deleted=False,
+            order__is_deleted=False,
+            order__status=OrderStatus.DELIVERED,
+            order__delivered_at__gte=since,
+        )
+        .annotate(month=TruncMonth("order__delivered_at"))
+        .values("month")
+        .annotate(
+            profit=Sum(F("total_price") - F("tax_amount") - F("subtotal")),
+            hours=Sum("print_time_hours"),
+            orders=Count("order", distinct=True),
+        )
+        .order_by("month")
+    )
+    result = []
+    for r in rows:
+        profit = (r["profit"] or Decimal("0")).quantize(Decimal("0.01"))
+        hours = r["hours"] or Decimal("0")
+        per_hour = (profit / hours).quantize(Decimal("0.01")) if hours > 0 else None
+        result.append({
+            "month": r["month"].strftime("%Y-%m"),
+            "profit": str(profit),
+            "print_hours": str(hours),
+            "profit_per_hour": str(per_hour) if per_hour is not None else None,
+            "orders": r["orders"],
+        })
+    return result

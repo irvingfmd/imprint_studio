@@ -397,8 +397,18 @@ class AdminDashboardView(APIView):
             .order_by("name")
         )
 
+        # --- Ganancia real (pedidos entregados, últimos 6 meses) ---
+        from apps.orders.services import real_profit_by_month
+
+        profit_by_month = real_profit_by_month(six_months_ago)
+        current_month = first_of_month.strftime("%Y-%m")
+        this_month_profit = next((p for p in profit_by_month if p["month"] == current_month), None)
+
         return success_response(
             data={
+                "monthly_profit": this_month_profit["profit"] if this_month_profit else "0.00",
+                "monthly_profit_per_hour": this_month_profit["profit_per_hour"] if this_month_profit else None,
+                "profit_by_month": profit_by_month,
                 "pending_orders": pending_orders,
                 "quoted_orders": quoted_orders,
                 "printing_orders": printing_orders,

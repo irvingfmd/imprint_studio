@@ -11,9 +11,9 @@
 import InfoTooltip from '@/components/ui/InfoTooltip.vue'
 import { formatMXN } from '@/utils/formatters'
 
-// Pedido mínimo de la regla de techo de mercado (decisión del dueño, 2026-12-21).
+import { MIN_ORDER } from '@/utils/pricingRules'
+
 // ponytail: solo avisa, no bloquea; las excepciones las decide el dueño.
-const MIN_ORDER = 100
 
 defineProps<{ total: string | number }>()
 </script>

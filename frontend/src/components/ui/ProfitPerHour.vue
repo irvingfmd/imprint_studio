@@ -13,9 +13,7 @@ import { computed } from 'vue'
 import InfoTooltip from '@/components/ui/InfoTooltip.vue'
 import { formatMXN } from '@/utils/formatters'
 
-// Mínimo de la regla de techo de mercado (decisión del dueño, 2026-12-21).
-// ponytail: constante aquí; pasarla a Configuración si se vuelve a cambiar seguido.
-const MIN_PROFIT_PER_HOUR = 30
+import { MIN_PROFIT_PER_HOUR } from '@/utils/pricingRules'
 
 const props = defineProps<{ profit: string | number; hours: string | number }>()
 

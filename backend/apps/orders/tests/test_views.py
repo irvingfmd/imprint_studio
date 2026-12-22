@@ -441,3 +441,36 @@ class TestAdminDashboard:
 
         assert resp.status_code == 200
         assert Decimal(resp.data["data"]["monthly_revenue"]) == Decimal("100.00")
+
+
+class TestDashboardRealProfit:
+    def _delivered_with_quote(self, customer, admin_user, total, tax, subtotal, hours):
+        from django.utils import timezone
+
+        from apps.quotes.models import Quote, QuoteStatus
+
+        order = _make_order_via_service(customer)
+        Order.objects.filter(pk=order.pk).update(status="DELIVERED", delivered_at=timezone.now())
+        zero = "0.00"
+        Quote.objects.create(
+            order=order, created_by=admin_user, weight_grams="10", print_time_hours=hours,
+            material_cost=zero, energy_cost=zero, labor_cost=zero, post_processing_cost=zero,
+            packaging_cost=zero, risk_cost=zero, subtotal=subtotal, profit_amount=zero,
+            tax_amount=tax, total_price=total, quote_status=QuoteStatus.ACCEPTED,
+        )
+        return order
+
+    def test_ganancia_real_descuenta_costo_e_iva(self, admin_client, customer, admin_user):
+        # 116 cobrado − 16 IVA − 40 costo = 60 de ganancia en 2 h → $30/h
+        self._delivered_with_quote(customer, admin_user, "116.00", "16.00", "40.00", "2.00")
+        data = admin_client.get(DASHBOARD_URL).data["data"]
+        assert data["monthly_profit"] == "60.00"
+        assert data["monthly_profit_per_hour"] == "30.00"
+        assert data["profit_by_month"][0]["orders"] == 1
+
+    def test_pedido_eliminado_o_no_entregado_no_cuenta(self, admin_client, customer, admin_user):
+        order = self._delivered_with_quote(customer, admin_user, "116.00", "16.00", "40.00", "2.00")
+        Order.objects.filter(pk=order.pk).update(is_deleted=True)
+        data = admin_client.get(DASHBOARD_URL).data["data"]
+        assert data["monthly_profit"] == "0.00"
+        assert data["monthly_profit_per_hour"] is None
