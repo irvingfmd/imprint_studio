@@ -71,7 +71,7 @@
         </p>
         <ol class="mt-1 space-y-0.5 text-line/70">
           <li v-for="(day, d) in platePlan" :key="d">
-            Día {{ d + 1 }}: {{ day.plates.map((pl) => pl.label).join(', ') }} · {{ formatHours(day.hours) }}
+            <span class="text-fg">Día {{ d + 1 }}</span> · {{ formatHours(day.hours) }}: {{ describeDay(day.plates) }}
           </li>
         </ol>
       </div>
@@ -170,18 +170,40 @@ const fileGrams = (file: ReadFile) => selectedPlates(file).reduce((sum, pl) => s
 const fileHours = (file: ReadFile) => selectedPlates(file).reduce((sum, pl) => sum + Number(pl.hours_total), 0)
 
 // Cada copia de cada placa marcada, en orden, repartida en días de impresora.
+interface PlannedPlate { file: string; copy: number; plate: number; hours: number }
 const platePlan = computed(() =>
-  planPlatesByDay(
+  planPlatesByDay<PlannedPlate>(
     files.value.flatMap((file) =>
       Array.from({ length: Math.max(1, Math.round(Number(file.copies) || 1)) }, (_, c) =>
         selectedPlates(file).map((pl) => ({
-          label: `${files.value.length > 1 ? `${file.name.replace(/\.gcode\.3mf$/i, '')} ` : ''}placa ${pl.plate}${file.copies > 1 ? ` (copia ${c + 1})` : ''}`,
+          file: file.name.replace(/\.gcode\.3mf$/i, ''),
+          copy: c + 1,
+          plate: pl.plate,
           hours: Number(pl.hours_total),
         })),
       ).flat(),
     ),
   ),
 )
+
+// "copia 1: placas 1, 2, 3 · copia 2: placas 1, 2" (agrupa las placas seguidas del mismo archivo y copia).
+function describeDay(plates: PlannedPlate[]): string {
+  const groups: { key: string; label: string; plates: number[] }[] = []
+  const many = files.value.length > 1
+  for (const pl of plates) {
+    const key = `${pl.file}|${pl.copy}`
+    const last = groups[groups.length - 1]
+    if (last?.key === key) last.plates.push(pl.plate)
+    else {
+      const copies = files.value.find((f) => f.name.replace(/\.gcode\.3mf$/i, '') === pl.file)?.copies ?? 1
+      const label = [many ? pl.file : '', copies > 1 ? `copia ${pl.copy}` : ''].filter(Boolean).join(' ')
+      groups.push({ key, label, plates: [pl.plate] })
+    }
+  }
+  return groups
+    .map((g) => `${g.label ? `${g.label}: ` : ''}placa${g.plates.length > 1 ? 's' : ''} ${g.plates.join(', ')}`)
+    .join(' · ')
+}
 const hasSupports = () => files.value.some((file) => selectedPlates(file).some((pl) => pl.has_supports))
 function supportsNote(): string {
   const plates = files.value.flatMap((file) => selectedPlates(file).filter((pl) => pl.has_supports).map((pl) => pl.plate))
