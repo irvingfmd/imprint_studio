@@ -122,6 +122,7 @@ Pokémon, Grogu y cualquier personaje con derechos de autor:
 - Techo usado, su origen (A / B / C / D) y su fecha
 - Caso de decisión (1 / 2 / 3)
 - Ganancia por hora de impresora contra el mínimo
+- Aviso si el encargo queda abajo del pedido mínimo ($100)
 - Aviso si el techo es **ESTIMADO** o **POR ACTUALIZAR**, o si el producto es de licencia
 
 ## 11. Techos registrados

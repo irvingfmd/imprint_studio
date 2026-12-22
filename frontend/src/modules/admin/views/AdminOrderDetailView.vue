@@ -296,6 +296,7 @@
           Ganancia {{ formatMXN(quotePreview.profit_amount) }} · margen {{ quoteForm.profit_margin_percentage }}%
         </p>
         <ProfitPerHour v-if="quotePreview" :profit="quotePreview.profit_amount" :hours="printTimeHours" />
+        <MinOrderNotice v-if="quotePreview" :total="quotePreview.total_price" />
         <p v-if="quotePreview?.delivery_days_max" class="text-xs text-line mt-0.5">
           Entrega: {{ quotePreview.delivery_days_min }} a {{ quotePreview.delivery_days_max }} días hábiles tras el anticipo
         </p>
@@ -847,6 +848,7 @@ import StatusBadge from '@/components/ui/StatusBadge.vue'
 import StlViewer from '@/components/ui/StlViewer.vue'
 import InfoTooltip from '@/components/ui/InfoTooltip.vue'
 import ProfitPerHour from '@/components/ui/ProfitPerHour.vue'
+import MinOrderNotice from '@/components/ui/MinOrderNotice.vue'
 import ClientTierPicker, { type ClientTierOption } from '@/components/ui/ClientTierPicker.vue'
 import FinishLevelPicker, { suggestedFinishMinutes } from '@/components/ui/FinishLevelPicker.vue'
 import QuotePiecesEditor, { type PieceDraft } from '@/components/ui/QuotePiecesEditor.vue'
