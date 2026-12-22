@@ -185,6 +185,7 @@
       <p v-if="preview" class="text-xs text-success mt-1">
         Ganancia {{ formatMXN(preview.profit_amount) }} · margen {{ form.profit_margin_percentage }}%
       </p>
+      <ProfitPerHour v-if="preview" :profit="preview.profit_amount" :hours="printTimeHours" />
       <p v-if="preview?.delivery_days_max" class="text-xs text-line mt-0.5">
         Entrega: {{ preview.delivery_days_min }} a {{ preview.delivery_days_max }} días hábiles tras el anticipo
       </p>
@@ -245,6 +246,7 @@ import AppButton from '@/components/ui/AppButton.vue'
 import AppInput from '@/components/ui/AppInput.vue'
 import AppAlert from '@/components/ui/AppAlert.vue'
 import InfoTooltip from '@/components/ui/InfoTooltip.vue'
+import ProfitPerHour from '@/components/ui/ProfitPerHour.vue'
 import ClientTierPicker, { type ClientTierOption } from '@/components/ui/ClientTierPicker.vue'
 import FinishLevelPicker, { suggestedFinishMinutes } from '@/components/ui/FinishLevelPicker.vue'
 import { IconUsers, IconXMark, IconDocumentText, IconCurrencyDollar } from '@/components/ui/icons'
