@@ -39,6 +39,30 @@
         </span>
       </RouterLink>
 
+      <!-- Cotizaciones sin respuesta -->
+      <section v-if="data.unanswered_quotes.length > 0" class="mb-4 bg-surface border border-line/20 rounded-xl p-4" aria-labelledby="unanswered-title">
+        <h2 id="unanswered-title" class="text-sm font-semibold text-fg mb-3">
+          Cotizaciones sin respuesta ({{ data.unanswered_quotes.length }})
+        </h2>
+        <ul class="divide-y divide-line/10">
+          <li v-for="q in data.unanswered_quotes" :key="q.order_id" class="flex flex-wrap items-center gap-x-4 gap-y-2 py-2 text-sm">
+            <RouterLink :to="`/admin/orders/${q.order_id}`" class="flex-1 min-w-48 hover:text-brand/80">
+              <span class="text-fg">{{ q.customer_first_name }} — {{ q.order_title }}</span>
+              <span class="block text-xs text-line/70">
+                {{ formatMXN(q.total_price) }} · enviada hace {{ daysSince(q.created_at) }} días<template v-if="q.expires_at"> · vence {{ formatDay(q.expires_at) }}</template>
+              </span>
+            </RouterLink>
+            <button
+              type="button"
+              class="px-3 py-1.5 rounded-lg border border-line/30 text-fg text-xs hover:bg-surface-alt transition-colors"
+              @click="followUp(q)"
+            >
+              Dar seguimiento por WhatsApp
+            </button>
+          </li>
+        </ul>
+      </section>
+
       <!-- Cards de resumen -->
       <div class="grid grid-cols-2 md:grid-cols-3 gap-4">
         <template v-for="metric in metrics" :key="metric.label">
@@ -155,8 +179,27 @@ import api from '@/services/api'
 import AppAlert from '@/components/ui/AppAlert.vue'
 import { IconClipboardList, IconChatBubble, IconPrinter, IconCheckCircle, IconCreditCard, IconCurrencyDollar, IconPackage, IconXCircle, IconExclamationTriangle } from '@/components/ui/icons'
 import { getDashboard } from '../services/adminService'
+import { openWhatsAppWeb } from '@/utils/whatsapp'
 import { formatMXN, REQUEST_TYPE_LABELS, PRIORITY_LABELS } from '@/utils/formatters'
 import type { DashboardMetrics } from '@/types'
+
+type UnansweredQuote = DashboardMetrics['unanswered_quotes'][number]
+
+function daysSince(iso: string): number {
+  return Math.floor((Date.now() - new Date(iso).getTime()) / 86_400_000)
+}
+
+function formatDay(iso: string): string {
+  return new Date(iso).toLocaleDateString('es-MX', { day: 'numeric', month: 'short' })
+}
+
+function followUp(q: UnansweredQuote): void {
+  const message =
+    `Hola ${q.customer_first_name}, ¿pudiste revisar la cotización de "${q.order_title}" ` +
+    `por ${formatMXN(q.total_price)}? Si tienes dudas o quieres ajustar algo, con gusto te ayudo.` +
+    (q.expires_at ? ` El precio se mantiene hasta el ${formatDay(q.expires_at)}.` : '')
+  openWhatsAppWeb(q.customer_phone, message)
+}
 
 const data = ref<DashboardMetrics | null>(null)
 const loading = ref(true)

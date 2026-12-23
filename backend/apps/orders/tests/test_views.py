@@ -474,3 +474,31 @@ class TestDashboardRealProfit:
         data = admin_client.get(DASHBOARD_URL).data["data"]
         assert data["monthly_profit"] == "0.00"
         assert data["monthly_profit_per_hour"] is None
+
+
+@pytest.mark.django_db
+class TestDashboardUnansweredQuotes:
+    def _pending_quote(self, customer, admin_user, days_ago):
+        from django.utils import timezone
+
+        from apps.quotes.models import Quote
+
+        order = _make_order_via_service(customer)
+        zero = "0.00"
+        quote = Quote.objects.create(
+            order=order, created_by=admin_user, weight_grams="10", print_time_hours="1.00",
+            material_cost=zero, energy_cost=zero, labor_cost=zero, post_processing_cost=zero,
+            packaging_cost=zero, risk_cost=zero, subtotal="50.00", profit_amount=zero,
+            tax_amount=zero, total_price="150.00",
+        )
+        Quote.objects.filter(pk=quote.pk).update(created_at=timezone.now() - timezone.timedelta(days=days_ago))
+        return order
+
+    def test_solo_pendientes_con_dos_dias_o_mas(self, admin_client, customer, admin_user):
+        old = self._pending_quote(customer, admin_user, 3)
+        self._pending_quote(customer, admin_user, 1)
+        deleted = self._pending_quote(customer, admin_user, 5)
+        Order.objects.filter(pk=deleted.pk).update(is_deleted=True)
+        rows = admin_client.get(DASHBOARD_URL).data["data"]["unanswered_quotes"]
+        assert [r["order_id"] for r in rows] == [str(old.pk)]
+        assert rows[0]["total_price"] == "150.00"

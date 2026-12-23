@@ -417,8 +417,32 @@ class AdminDashboardView(APIView):
         current_month = first_of_month.strftime("%Y-%m")
         this_month_profit = next((p for p in profit_by_month if p["month"] == current_month), None)
 
+        # --- Cotizaciones sin respuesta (pendientes con 2+ días; vencen a los 7) ---
+        # ponytail: 2 días fijos, mover a BusinessConfig si se quiere editar
+        from apps.quotes.models import Quote, QuoteStatus
+
+        unanswered_quotes = [
+            {
+                "order_id": str(q.order_id),
+                "order_title": q.order.title,
+                "customer_first_name": q.order.customer.first_name,
+                "customer_phone": q.order.customer.phone,
+                "total_price": str(q.total_price),
+                "created_at": q.created_at.isoformat(),
+                "expires_at": q.expires_at.isoformat() if q.expires_at else None,
+            }
+            for q in Quote.objects.filter(
+                quote_status=QuoteStatus.PENDING,
+                order__is_deleted=False,
+                created_at__lte=now - timezone.timedelta(days=2),
+            )
+            .select_related("order__customer")
+            .order_by("created_at")
+        ]
+
         return success_response(
             data={
+                "unanswered_quotes": unanswered_quotes,
                 "monthly_profit": this_month_profit["profit"] if this_month_profit else "0.00",
                 "monthly_profit_per_hour": this_month_profit["profit_per_hour"] if this_month_profit else None,
                 "profit_by_month": profit_by_month,
