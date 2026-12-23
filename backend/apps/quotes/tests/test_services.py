@@ -991,50 +991,63 @@ class TestExpireQuote:
 
 @pytest.mark.django_db
 class TestProfitabilityReportService:
+    @staticmethod
+    def _delivered(order):
+        Order.objects.filter(pk=order.pk).update(status="DELIVERED")
+
     def test_agrupa_por_impresora(self, customer, admin_user):
         printer = Printer.objects.create(name="Ender 3", brand="Creality", power_watts=220)
-        order1 = _make_order(customer)
-        order2 = _make_order(customer)
-        quote1 = _make_quote_direct(order1, admin_user, status=QuoteStatus.ACCEPTED)
-        quote1.printer = printer
-        quote1.save(update_fields=["printer"])
-        quote2 = _make_quote_direct(order2, admin_user, status=QuoteStatus.ACCEPTED)
-        quote2.printer = printer
-        quote2.save(update_fields=["printer"])
+        for _ in range(2):
+            order = _make_order(customer)
+            quote = _make_quote_direct(order, admin_user, status=QuoteStatus.ACCEPTED)
+            quote.printer = printer
+            quote.save(update_fields=["printer"])
+            self._delivered(order)
 
-        results = ProfitabilityReportService.by_printer()
-        assert len(results) == 1
-        row = results[0]
+        row = ProfitabilityReportService.by_printer()[0]
         assert row["printer_name"] == "Creality Ender 3"
         assert row["quotes_count"] == 2
         assert row["total_revenue"] == Decimal("872.96")
+        # ganancia real = (436.48 − 0 IVA − 335.75 costo) × 2
         assert row["total_profit"] == Decimal("201.46")
+        assert row["total_print_hours"] == Decimal("25.00")
+        assert row["profit_per_hour"] == Decimal("8.06")
+
+    def test_ganancia_real_descuenta_iva_y_descuentos(self, customer, admin_user):
+        order = _make_order(customer)
+        quote = _make_quote_direct(order, admin_user, status=QuoteStatus.ACCEPTED)
+        # Se aceptó con descuento: se cobraron 400 con 40 de IVA → 360 − 335.75 = 24.25
+        Quote.objects.filter(pk=quote.pk).update(total_price=Decimal("400.00"), tax_amount=Decimal("40.00"))
+        self._delivered(order)
+        row = ProfitabilityReportService.by_printer()[0]
+        assert row["total_revenue"] == Decimal("360.00")
+        assert row["total_profit"] == Decimal("24.25")
 
     def test_cotizacion_sin_impresora_cae_en_bucket_sin_impresora(self, customer, admin_user):
         order = _make_order(customer)
         _make_quote_direct(order, admin_user, status=QuoteStatus.ACCEPTED)
-
+        self._delivered(order)
         results = ProfitabilityReportService.by_printer()
-        assert len(results) == 1
         assert results[0]["printer_id"] is None
         assert results[0]["printer_name"] == "Sin impresora"
 
-    def test_solo_cuenta_cotizaciones_aceptadas(self, customer, admin_user):
-        order1 = _make_order(customer)
-        order2 = _make_order(customer)
-        _make_quote_direct(order1, admin_user, status=QuoteStatus.PENDING)
-        _make_quote_direct(order2, admin_user, status=QuoteStatus.REJECTED)
-
-        results = ProfitabilityReportService.by_printer()
-        assert results == []
+    def test_solo_aceptadas_de_pedidos_entregados_no_eliminados(self, customer, admin_user):
+        pending, rejected, not_delivered, deleted = (_make_order(customer) for _ in range(4))
+        _make_quote_direct(pending, admin_user, status=QuoteStatus.PENDING)
+        _make_quote_direct(rejected, admin_user, status=QuoteStatus.REJECTED)
+        _make_quote_direct(not_delivered, admin_user, status=QuoteStatus.ACCEPTED)
+        _make_quote_direct(deleted, admin_user, status=QuoteStatus.ACCEPTED)
+        for o in (pending, rejected, deleted):
+            self._delivered(o)
+        Order.objects.filter(pk=deleted.pk).update(is_deleted=True)
+        assert ProfitabilityReportService.by_printer() == []
 
     def test_calcula_margen_porcentual(self, customer, admin_user):
         order = _make_order(customer)
         _make_quote_direct(order, admin_user, status=QuoteStatus.ACCEPTED)
-
-        results = ProfitabilityReportService.by_printer()
+        self._delivered(order)
         # 100.73 / 436.48 * 100 = 23.076... redondeado a 23.1
-        assert results[0]["margin_percentage"] == Decimal("23.1")
+        assert ProfitabilityReportService.by_printer()[0]["margin_percentage"] == Decimal("23.1")
 
 
 @pytest.mark.django_db

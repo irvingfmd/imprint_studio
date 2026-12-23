@@ -26,6 +26,8 @@ export interface ProfitabilityRow {
   total_depreciation_cost: string
   total_profit: string
   margin_percentage: string
+  total_print_hours: string
+  profit_per_hour: string | null
 }
 
 export async function getProfitabilityReport(): Promise<ProfitabilityRow[]> {

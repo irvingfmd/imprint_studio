@@ -584,39 +584,47 @@ class QuoteService:
 
 class ProfitabilityReportService:
     """
-    Reporte de rentabilidad a partir del desglose de costos ya guardado en
-    cada cotización. Solo agrupa por impresora — Quote tiene FK real a
-    Printer (`quote.printer`), pero no existe ninguna relación entre
-    Order/Quote y el catálogo de Material (el costeo usa
-    material_cost_per_kg de BusinessConfig, no un Material específico), así
-    que "por material" no es posible sin agregar esa relación primero.
-    Solo cuenta cotizaciones ACEPTADAS — son las únicas que representan
-    ingreso real, no un desglose no persiste ni una que el cliente rechazó.
+    Ganancia real por impresora, con la misma regla que el dashboard
+    (`orders.services.real_profit_by_month`): solo pedidos ENTREGADOS y no
+    eliminados; ingreso = lo cobrado sin IVA (total_price − tax_amount, ya con
+    descuentos y redondeo); ganancia = ingreso − costo (subtotal).
+    "Por material" no es posible: Order/Quote no se ligan al catálogo de Material.
+    ponytail: las ventas de existencia no entran aquí (no guardan impresora); sí en el dashboard.
     """
 
     @staticmethod
     def by_printer() -> list[dict]:
-        from django.db.models import Count, Sum
+        from django.db.models import Count, F, Sum
+
+        from apps.orders.models import OrderStatus
 
         rows = list(
-            Quote.objects.filter(quote_status=QuoteStatus.ACCEPTED, is_deleted=False)
+            Quote.objects.filter(
+                quote_status=QuoteStatus.ACCEPTED,
+                is_deleted=False,
+                order__is_deleted=False,
+                order__status=OrderStatus.DELIVERED,
+            )
             .values("printer_id", "printer__name", "printer__brand")
             .annotate(
                 quotes_count=Count("id"),
-                total_revenue=Sum("total_price"),
+                total_revenue=Sum(F("total_price") - F("tax_amount")),
                 total_material_cost=Sum("material_cost"),
                 total_energy_cost=Sum("energy_cost"),
                 total_labor_cost=Sum("labor_cost"),
                 total_depreciation_cost=Sum("depreciation_cost"),
-                total_profit=Sum("profit_amount"),
+                total_profit=Sum(F("total_price") - F("tax_amount") - F("subtotal")),
+                total_print_hours=Sum("print_time_hours"),
             )
             .order_by("-total_profit")
         )
 
+        zero = Decimal("0.00")
         results = []
         for row in rows:
-            revenue = row["total_revenue"] or Decimal("0.00")
-            profit = row["total_profit"] or Decimal("0.00")
+            revenue = row["total_revenue"] or zero
+            profit = row["total_profit"] or zero
+            hours = row["total_print_hours"] or zero
             margin_percentage = (
                 (profit / revenue * Decimal("100")).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
                 if revenue > 0
@@ -632,13 +640,15 @@ class ProfitabilityReportService:
                     "printer_id": str(row["printer_id"]) if row["printer_id"] else None,
                     "printer_name": printer_name,
                     "quotes_count": row["quotes_count"],
-                    "total_revenue": row["total_revenue"] or Decimal("0.00"),
-                    "total_material_cost": row["total_material_cost"] or Decimal("0.00"),
-                    "total_energy_cost": row["total_energy_cost"] or Decimal("0.00"),
-                    "total_labor_cost": row["total_labor_cost"] or Decimal("0.00"),
-                    "total_depreciation_cost": row["total_depreciation_cost"] or Decimal("0.00"),
+                    "total_revenue": revenue,
+                    "total_material_cost": row["total_material_cost"] or zero,
+                    "total_energy_cost": row["total_energy_cost"] or zero,
+                    "total_labor_cost": row["total_labor_cost"] or zero,
+                    "total_depreciation_cost": row["total_depreciation_cost"] or zero,
                     "total_profit": profit,
                     "margin_percentage": margin_percentage,
+                    "total_print_hours": hours,
+                    "profit_per_hour": (profit / hours).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP) if hours > 0 else None,
                 }
             )
         return results

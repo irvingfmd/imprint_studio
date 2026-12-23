@@ -698,6 +698,7 @@ class TestAdminProfitabilityReportView:
     def test_admin_obtiene_reporte(self, admin_client, customer, admin_user):
         order = _make_order(customer)
         _make_quote_direct(order, admin_user, status=QuoteStatus.ACCEPTED)
+        type(order).objects.filter(pk=order.pk).update(status="DELIVERED")
         resp = admin_client.get(PROFITABILITY_REPORT_URL)
         assert resp.status_code == 200
         assert resp.data["data"]["results"][0]["printer_name"] == "Sin impresora"
