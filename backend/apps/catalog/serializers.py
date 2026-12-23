@@ -5,7 +5,7 @@ from typing import Any
 
 from rest_framework import serializers
 
-from .models import MarketCeiling, Product, StockSale
+from .models import Expense, MarketCeiling, Product, StockSale
 from .services import calculate_product_prices
 
 
@@ -109,3 +109,11 @@ class MarketCeilingSerializer(serializers.ModelSerializer):
         from .services import ceiling_origin
 
         return ceiling_origin(obj.observed_on, timezone.localdate())
+
+
+class ExpenseSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Expense
+        fields = ["id", "spent_on", "concept", "category", "amount"]
+        read_only_fields = ["id"]
+        extra_kwargs = {"amount": {"min_value": Decimal("0.01")}}

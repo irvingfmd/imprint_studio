@@ -3,6 +3,8 @@
 from django.urls import path
 
 from .views import (
+    AdminExpenseDetailView,
+    AdminExpenseListCreateView,
     AdminMarketCeilingDetailView,
     AdminMarketCeilingListCreateView,
     AdminProductDetailView,
@@ -28,6 +30,9 @@ urlpatterns = [
     # GET/POST /api/v1/admin/catalog/ceilings/ · PUT/DELETE /api/v1/admin/catalog/ceilings/{ceiling_id}/
     path("ceilings/", AdminMarketCeilingListCreateView.as_view(), name="admin-catalog-ceilings"),
     path("ceilings/<uuid:ceiling_id>/", AdminMarketCeilingDetailView.as_view(), name="admin-catalog-ceiling-detail"),
+    # GET/POST /api/v1/admin/catalog/expenses/ · DELETE /api/v1/admin/catalog/expenses/{expense_id}/
+    path("expenses/", AdminExpenseListCreateView.as_view(), name="admin-catalog-expenses"),
+    path("expenses/<uuid:expense_id>/", AdminExpenseDetailView.as_view(), name="admin-catalog-expense-detail"),
     # GET /api/v1/admin/catalog/upcoming/
     path("upcoming/", AdminUpcomingSeasonsView.as_view(), name="admin-catalog-upcoming"),
 ]

@@ -196,3 +196,46 @@ class AdminMarketCeilingDetailView(APIView):
         if not deleted:
             return error_response("Techo no encontrado.", status_code=status.HTTP_404_NOT_FOUND)
         return success_response(message="Ceiling deleted")
+
+
+class AdminExpenseListCreateView(APIView):
+    """GET/POST /api/v1/admin/catalog/expenses/ — últimos 100 gastos + resumen de 6 meses."""
+
+    permission_classes = [IsAuthenticated, IsAdmin]
+
+    def get(self, request):
+        from django.utils import timezone
+
+        from .models import Expense
+        from .serializers import ExpenseSerializer
+
+        return success_response(
+            data={
+                "expenses": ExpenseSerializer(Expense.objects.all()[:100], many=True).data,
+                "summary": services.expense_summary(timezone.localdate()),
+            },
+            message="Expenses retrieved",
+        )
+
+    def post(self, request):
+        from .serializers import ExpenseSerializer
+
+        serializer = ExpenseSerializer(data=request.data)
+        if not serializer.is_valid():
+            return error_response("Validation error", errors=serializer.errors)
+        serializer.save()
+        return created_response(data=serializer.data, message="Expense created")
+
+
+class AdminExpenseDetailView(APIView):
+    """DELETE /api/v1/admin/catalog/expenses/{expense_id}/."""
+
+    permission_classes = [IsAuthenticated, IsAdmin]
+
+    def delete(self, request, expense_id):
+        from .models import Expense
+
+        deleted, _ = Expense.objects.filter(id=expense_id).delete()
+        if not deleted:
+            return error_response("Gasto no encontrado.", status_code=status.HTTP_404_NOT_FOUND)
+        return success_response(message="Expense deleted")

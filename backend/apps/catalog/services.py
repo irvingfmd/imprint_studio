@@ -209,3 +209,49 @@ CEILING_FRESH_DAYS = 90
 def ceiling_origin(observed_on: date, today: date) -> str:
     """Origen A (validado hace menos de 3 meses) o B (más viejo, POR ACTUALIZAR)."""
     return "A" if (today - observed_on).days <= CEILING_FRESH_DAYS else "B"
+
+
+def expense_summary(today: date) -> dict[str, Any]:
+    """
+    Gastos reales de los últimos 6 meses por mes, y filamento comprado contra el costo de
+    material que cobraron las cotizaciones de pedidos entregados en esos mismos 6 meses.
+    ponytail: compara totales de 6 meses (un carrete se compra un mes y se gasta en otros);
+    las ventas de existencia no guardan su costo de material por separado, no entran.
+    """
+    from django.db.models import Sum
+    from django.db.models.functions import TruncMonth
+
+    from apps.orders.models import OrderStatus
+    from apps.quotes.models import Quote, QuoteStatus
+
+    from .models import Expense, ExpenseCategory
+
+    month = today.month - 5
+    year = today.year
+    while month <= 0:
+        month += 12
+        year -= 1
+    since = date(year, month, 1)
+
+    recent = Expense.objects.filter(spent_on__gte=since)
+    by_month = (
+        recent.annotate(month=TruncMonth("spent_on")).values("month").annotate(total=Sum("amount")).order_by("month")
+    )
+    filament = recent.filter(category=ExpenseCategory.FILAMENT).aggregate(t=Sum("amount"))["t"] or Decimal("0")
+    charged = (
+        Quote.objects.filter(
+            quote_status=QuoteStatus.ACCEPTED,
+            is_deleted=False,
+            order__is_deleted=False,
+            order__status=OrderStatus.DELIVERED,
+            order__delivered_at__date__gte=since,
+        ).aggregate(t=Sum("material_cost"))["t"]
+        or Decimal("0")
+    )
+    cents = Decimal("0.01")
+    return {
+        "since": since.isoformat(),
+        "by_month": [{"month": r["month"].strftime("%Y-%m"), "total": str(Decimal(r["total"]).quantize(cents))} for r in by_month],
+        "filament_spent": str(Decimal(filament).quantize(cents)),
+        "material_charged": str(Decimal(charged).quantize(cents)),
+    }

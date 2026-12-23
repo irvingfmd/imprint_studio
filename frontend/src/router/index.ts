@@ -28,6 +28,7 @@ const router = createRouter({
         { path: 'materials', name: 'admin-materials', component: () => import('@/modules/admin/views/AdminMaterialsView.vue') },
         { path: 'production', name: 'admin-production', component: () => import('@/modules/admin/views/AdminProductionView.vue') },
         { path: 'discounts', name: 'admin-discounts', component: () => import('@/modules/admin/views/AdminDiscountsView.vue') },
+        { path: 'expenses', name: 'admin-expenses', component: () => import('@/modules/admin/views/AdminExpensesView.vue') },
         { path: 'reports/profitability', name: 'admin-profitability-report', component: () => import('@/modules/admin/views/AdminProfitabilityReportView.vue') },
       ],
     },

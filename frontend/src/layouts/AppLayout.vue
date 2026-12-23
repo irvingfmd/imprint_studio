@@ -55,6 +55,9 @@
         <SidebarLink to="/admin/dashboard" :collapsed="collapsed" :active="$route.path === '/admin/dashboard'" label="Dashboard">
           <template #icon><IconChart /></template>
         </SidebarLink>
+        <SidebarLink to="/admin/expenses" :collapsed="collapsed" :active="$route.path.startsWith('/admin/expenses')" label="Gastos">
+          <template #icon><IconTicket /></template>
+        </SidebarLink>
         <SidebarLink to="/admin/orders" :collapsed="collapsed" :active="$route.path.startsWith('/admin/orders')" label="Pedidos">
           <template #icon><IconPackage /></template>
         </SidebarLink>
@@ -164,6 +167,7 @@ import { useRoute, RouterLink } from 'vue-router'
 import { useAuthStore } from '@/stores/authStore'
 import { getMe } from '@/modules/auth/services/authService'
 import { IconTrendingDown,
+  IconTicket,
   IconChart,
   IconPackage,
   IconBolt,

@@ -102,3 +102,24 @@ class MarketCeiling(BaseModel):
     class Meta:
         db_table = "catalog_market_ceilings"
         ordering = ["name"]
+
+
+class ExpenseCategory(models.TextChoices):
+    FILAMENT = "FILAMENT", "Filamento"
+    PARTS = "PARTS", "Refacciones"
+    SUPPLIES = "SUPPLIES", "Insumos"
+    OTHER = "OTHER", "Otro"
+
+
+class Expense(BaseModel):
+    """Gasto real (lo que pagaste en la tienda), para compararlo con lo que las cotizaciones estiman."""
+
+    spent_on = models.DateField()
+    concept = models.CharField(max_length=150)
+    category = models.CharField(max_length=20, choices=ExpenseCategory.choices)
+    amount = models.DecimalField(max_digits=10, decimal_places=2)
+
+    class Meta:
+        db_table = "catalog_expenses"
+        ordering = ["-spent_on", "-created_at"]
+        indexes = [models.Index(fields=["spent_on"])]

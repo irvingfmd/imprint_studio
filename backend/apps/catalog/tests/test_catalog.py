@@ -260,3 +260,42 @@ class TestMarketCeilings:
 
     def test_cliente_sin_acceso(self, auth_client):
         assert auth_client.get(self.URL).status_code == 403
+
+
+@pytest.mark.django_db
+class TestExpenses:
+    URL = "/api/v1/admin/catalog/expenses/"
+
+    def test_registra_resume_y_borra(self, admin_client, customer, admin_user):
+        from django.utils import timezone
+
+        from apps.orders.models import Order, OrderStatus, RequestType
+        from apps.quotes.models import Quote, QuoteStatus
+
+        today = timezone.localdate().isoformat()
+        r = admin_client.post(self.URL, {"spent_on": today, "concept": "PLA negro 1 kg", "category": "FILAMENT", "amount": "330"}, format="json")
+        assert r.status_code == 201
+        admin_client.post(self.URL, {"spent_on": today, "concept": "Boquilla", "category": "PARTS", "amount": "120"}, format="json")
+        assert admin_client.post(self.URL, {"spent_on": today, "concept": "x", "category": "FILAMENT", "amount": "0"}, format="json").status_code == 400
+
+        order = Order.objects.create(
+            customer=customer, request_type=RequestType.REFERENCE, title="P", description="T",
+            quantity=1, priority="NORMAL", status=OrderStatus.DELIVERED, delivered_at=timezone.now(),
+        )
+        zero = "0.00"
+        Quote.objects.create(
+            order=order, created_by=admin_user, weight_grams="10", print_time_hours="1.00",
+            material_cost="80.00", energy_cost=zero, labor_cost=zero, post_processing_cost=zero,
+            packaging_cost=zero, risk_cost=zero, subtotal="80.00", profit_amount=zero,
+            tax_amount=zero, total_price="200.00", quote_status=QuoteStatus.ACCEPTED,
+        )
+
+        data = admin_client.get(self.URL).data["data"]
+        assert len(data["expenses"]) == 2
+        assert data["summary"]["filament_spent"] == "330.00"
+        assert data["summary"]["material_charged"] == "80.00"
+        assert data["summary"]["by_month"][-1]["total"] == "450.00"
+
+        expense_id = r.data["data"]["id"]
+        assert admin_client.delete(f"{self.URL}{expense_id}/").status_code == 200
+        assert admin_client.delete(f"{self.URL}{expense_id}/").status_code == 404
