@@ -473,8 +473,45 @@ class AdminDashboardView(APIView):
             .order_by("estimated_delivery_date")
         ]
 
+        # --- Saldos por cobrar: pedidos listos o entregados que aún deben parte del total ---
+        from django.db.models import OuterRef, Q, Subquery, Value
+        from django.db.models.functions import Coalesce
+
+        accepted_total = Quote.objects.filter(
+            order=OuterRef("pk"), quote_status=QuoteStatus.ACCEPTED, is_deleted=False
+        ).values("total_price")[:1]
+        balances = (
+            Order.objects.filter(
+                is_deleted=False,
+                status__in=[OrderStatus.READY, OrderStatus.PENDING_BALANCE, OrderStatus.DELIVERED],
+            )
+            .annotate(
+                total=Subquery(accepted_total),
+                paid=Coalesce(
+                    Sum("payments__amount", filter=Q(payments__payment_status=PaymentStatus.CONFIRMED, payments__is_deleted=False)),
+                    Value(Decimal("0")),
+                ),
+            )
+            .filter(total__gt=F("paid"))
+            .select_related("customer")
+            .order_by("updated_at")
+        )
+        balances_due = [
+            {
+                "order_id": str(o.id),
+                "order_title": o.title,
+                "customer_first_name": o.customer.first_name,
+                "customer_phone": o.customer.phone,
+                "status": o.status,
+                "total": str(Decimal(o.total).quantize(Decimal("0.01"))),
+                "balance": str((Decimal(o.total) - Decimal(o.paid)).quantize(Decimal("0.01"))),
+            }
+            for o in balances
+        ]
+
         return success_response(
             data={
+                "balances_due": balances_due,
                 "late_orders": late_orders,
                 "unanswered_quotes": unanswered_quotes,
                 "monthly_profit": this_month_profit["profit"] if this_month_profit else "0.00",

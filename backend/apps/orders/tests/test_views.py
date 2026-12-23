@@ -529,3 +529,34 @@ class TestDashboardLateOrders:
         rows = admin_client.get(DASHBOARD_URL).data["data"]["late_orders"]
         assert [r["order_id"] for r in rows] == [str(late.pk), str(prepaid.pk), str(soon.pk)]
         assert rows[0]["days_left"] == -1
+
+
+@pytest.mark.django_db
+class TestDashboardBalancesDue:
+    def test_saldo_es_total_aceptado_menos_pagos_confirmados(self, admin_client, customer, admin_user):
+        from decimal import Decimal
+
+        from apps.payments.models import Payment
+        from apps.quotes.models import Quote, QuoteStatus
+
+        def make(status, paid):
+            order = _make_order_via_service(customer)
+            Order.objects.filter(pk=order.pk).update(status=status)
+            zero = "0.00"
+            Quote.objects.create(
+                order=order, created_by=admin_user, weight_grams="10", print_time_hours="1.00",
+                material_cost=zero, energy_cost=zero, labor_cost=zero, post_processing_cost=zero,
+                packaging_cost=zero, risk_cost=zero, subtotal="50.00", profit_amount=zero,
+                tax_amount=zero, total_price="200.00", quote_status=QuoteStatus.ACCEPTED,
+            )
+            if paid:
+                Payment.objects.create(order=order, amount=Decimal(paid), payment_type="DEPOSIT", payment_method="CASH", payment_status="CONFIRMED")
+            return order
+
+        owing = make(OrderStatus.READY, "100.00")
+        make(OrderStatus.DELIVERED, "200.00")  # liquidado
+        make(OrderStatus.PRINTING, "100.00")  # aún no está listo
+
+        rows = admin_client.get(DASHBOARD_URL).data["data"]["balances_due"]
+        assert [r["order_id"] for r in rows] == [str(owing.pk)]
+        assert rows[0]["balance"] == "100.00"

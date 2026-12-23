@@ -57,6 +57,31 @@
         </ul>
       </section>
 
+      <!-- Saldos por cobrar -->
+      <section v-if="data.balances_due.length > 0" class="mb-4 bg-surface border border-line/20 rounded-xl p-4" aria-labelledby="balances-title">
+        <h2 id="balances-title" class="flex items-center gap-1 text-sm font-semibold text-fg mb-3">
+          Saldos por cobrar ({{ data.balances_due.length }} · {{ formatMXN(balancesTotal) }})
+          <InfoTooltip text="Pedidos listos o entregados que todavía deben parte del total (pagos confirmados contra la cotización aceptada)." />
+        </h2>
+        <ul class="divide-y divide-line/10">
+          <li v-for="b in data.balances_due" :key="b.order_id" class="flex flex-wrap items-center gap-x-4 gap-y-2 py-2 text-sm">
+            <RouterLink :to="`/admin/orders/${b.order_id}`" class="flex-1 min-w-48 hover:text-brand/80">
+              <span class="text-fg">{{ b.customer_first_name }} — {{ b.order_title }}</span>
+              <span class="block text-xs text-line/70">
+                Debe {{ formatMXN(b.balance) }} de {{ formatMXN(b.total) }} · {{ ORDER_STATUS_LABELS[b.status] ?? b.status }}
+              </span>
+            </RouterLink>
+            <button
+              type="button"
+              class="px-3 py-1.5 rounded-lg border border-line/30 text-fg text-xs hover:bg-surface-alt transition-colors"
+              @click="remindBalance(b)"
+            >
+              Recordar pago por WhatsApp
+            </button>
+          </li>
+        </ul>
+      </section>
+
       <!-- Cotizaciones sin respuesta -->
       <section v-if="data.unanswered_quotes.length > 0" class="mb-4 bg-surface border border-line/20 rounded-xl p-4" aria-labelledby="unanswered-title">
         <h2 id="unanswered-title" class="text-sm font-semibold text-fg mb-3">
@@ -205,6 +230,19 @@ function lateText(days: number): string {
   if (days < 0) return `atrasado ${-days} ${-days === 1 ? 'día' : 'días'}`
   if (days === 0) return 'se entrega hoy'
   return `se entrega en ${days} ${days === 1 ? 'día' : 'días'}`
+}
+
+type BalanceDue = DashboardMetrics['balances_due'][number]
+
+const balancesTotal = computed(() => (data.value?.balances_due ?? []).reduce((sum, b) => sum + Number(b.balance), 0))
+
+function remindBalance(b: BalanceDue): void {
+  const ready = b.status === 'DELIVERED' ? 'que ya te entregué' : 'que ya está listo'
+  openWhatsAppWeb(
+    b.customer_phone,
+    `Hola ${b.customer_first_name}, te escribo por el pedido "${b.order_title}" ${ready}: ` +
+      `queda un saldo de ${formatMXN(b.balance)}. Cuando puedas me mandas tu comprobante. ¡Gracias!`,
+  )
 }
 
 type UnansweredQuote = DashboardMetrics['unanswered_quotes'][number]
