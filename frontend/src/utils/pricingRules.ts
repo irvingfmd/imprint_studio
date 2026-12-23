@@ -1,7 +1,15 @@
 // Mínimos de la regla de techo de mercado (docs/business/07-market-ceiling.md, decisión del dueño 2026-12-21).
 // ponytail: constantes aquí; pasarlas a Configuración si se vuelven a cambiar seguido.
-export const MIN_PROFIT_PER_HOUR = 30
-export const MIN_ORDER = 100
+import { reactive } from 'vue'
+
+// Mínimos de rentabilidad; se editan en Configuración y se cargan al abrir la app
+// (AppLayout → loadMinimums). Mientras cargan, valen lo que dice la regla del negocio.
+export const minimums = reactive({ profitPerHour: 30, order: 100 })
+
+export function setMinimums(cfg: { min_profit_per_hour: string; min_order_amount: string }): void {
+  minimums.profitPerHour = Number(cfg.min_profit_per_hour)
+  minimums.order = Number(cfg.min_order_amount)
+}
 
 // Horas de impresión por día hábil; mismo valor que PRINT_HOURS_PER_DAY en
 // backend/apps/production/services.py (justificado con el Print History de Bambu Studio).

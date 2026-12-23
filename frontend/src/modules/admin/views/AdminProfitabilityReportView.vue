@@ -28,7 +28,7 @@
             <th class="py-2 pr-4 font-medium text-right"><span class="inline-flex items-center gap-1 justify-end">Mano de obra <InfoTooltip text="Lo que vale tu tiempo (y el de quien te ayudó)." /></span></th>
             <th class="py-2 pr-4 font-medium text-right"><span class="inline-flex items-center gap-1 justify-end">Depreciación <InfoTooltip text="El desgaste de la impresora según su costo y vida útil." /></span></th>
             <th class="py-2 pr-4 font-medium text-right"><span class="inline-flex items-center gap-1 justify-end">Ganancia real <InfoTooltip text="Ingreso sin IVA menos todos los costos de la cotización." /></span></th>
-            <th class="py-2 pr-4 font-medium text-right"><span class="inline-flex items-center gap-1 justify-end">Por hora <InfoTooltip :text="`Ganancia real entre horas de impresora. Mínimo sano: ${formatMXN(MIN_PROFIT_PER_HOUR)}/h.`" /></span></th>
+            <th class="py-2 pr-4 font-medium text-right"><span class="inline-flex items-center gap-1 justify-end">Por hora <InfoTooltip :text="`Ganancia real entre horas de impresora. Mínimo sano: ${formatMXN(minimums.profitPerHour)}/h.`" /></span></th>
             <th class="py-2 font-medium text-right"><span class="inline-flex items-center gap-1 justify-end">Margen <InfoTooltip text="Qué porcentaje del ingreso fue ganancia." /></span></th>
           </tr>
         </thead>
@@ -42,7 +42,7 @@
             <td class="py-3 pr-4 text-right text-line">{{ formatMXN(row.total_labor_cost) }}</td>
             <td class="py-3 pr-4 text-right text-line">{{ formatMXN(row.total_depreciation_cost) }}</td>
             <td class="py-3 pr-4 text-right text-success font-medium">{{ formatMXN(row.total_profit) }}</td>
-            <td class="py-3 pr-4 text-right font-medium" :class="row.profit_per_hour === null ? 'text-line/70' : Number(row.profit_per_hour) >= MIN_PROFIT_PER_HOUR ? 'text-success' : 'text-danger'">
+            <td class="py-3 pr-4 text-right font-medium" :class="row.profit_per_hour === null ? 'text-line/70' : Number(row.profit_per_hour) >= minimums.profitPerHour ? 'text-success' : 'text-danger'">
               {{ row.profit_per_hour === null ? '—' : `${formatMXN(row.profit_per_hour)}/h` }}
             </td>
             <td class="py-3 text-right text-fg font-medium">{{ row.margin_percentage }}%</td>
@@ -65,7 +65,7 @@ import AppAlert from '@/components/ui/AppAlert.vue'
 import { IconChart } from '@/components/ui/icons'
 import { getProfitabilityReport, type ProfitabilityRow } from '../services/adminService'
 import { formatMXN } from '@/utils/formatters'
-import { MIN_PROFIT_PER_HOUR } from '@/utils/pricingRules'
+import { minimums } from '@/utils/pricingRules'
 import { extractErrorMessage } from '@/utils/errors'
 
 const rows = ref<ProfitabilityRow[]>([])

@@ -54,6 +54,10 @@ class BusinessConfig(models.Model):
     deposit_deadline_hours = models.PositiveIntegerField()
     balance_deadline_days = models.PositiveIntegerField()
 
+    # Mínimos de rentabilidad (solo avisan al cotizar, no bloquean): ver docs/business/07-market-ceiling.md
+    min_profit_per_hour = models.DecimalField(max_digits=8, decimal_places=2, default=30)
+    min_order_amount = models.DecimalField(max_digits=10, decimal_places=2, default=100)
+
     # Contacto: WhatsApp del negocio, 10 dígitos sin lada de país (sale en los PDFs).
     whatsapp_number = models.CharField(max_length=10, blank=True, default="")
 

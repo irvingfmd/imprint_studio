@@ -252,6 +252,8 @@ export interface BusinessConfig {
   deposit_deadline_hours: number | string
   balance_deadline_days: number | string
   whatsapp_number: string
+  min_profit_per_hour: string
+  min_order_amount: string
 }
 
 export interface PaymentInstructions {

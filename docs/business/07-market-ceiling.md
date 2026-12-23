@@ -129,6 +129,9 @@ Pokémon, Grogu y cualquier personaje con derechos de autor:
 En el dashboard, "Ganancia real del mes" y "Ganancia real por mes" miden lo mismo con pedidos ya
 entregados: cobrado − IVA − costo (ya con descuentos), y la ganancia por hora de impresora del mes
 contra el mínimo de $30/h.
+
+Los dos mínimos ($30/h y pedido mínimo de $100) se editan en Configuración → "Ganancia, descuentos
+e impuestos"; los valores de este documento son los de fábrica.
 - Aviso si el techo es **ESTIMADO** o **POR ACTUALIZAR**, o si el producto es de licencia
 
 ## 11. Techos registrados

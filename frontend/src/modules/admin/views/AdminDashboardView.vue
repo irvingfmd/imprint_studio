@@ -109,14 +109,14 @@
 
       <!-- Ganancia real por mes -->
       <div v-if="data.profit_by_month.length" class="mt-6 bg-surface border border-line/20 rounded-xl p-5">
-        <h2 class="flex items-center gap-1 text-sm font-medium text-line mb-4">Ganancia real por mes <InfoTooltip :text="`Pedidos entregados en cada mes (cobrado − IVA − costo) más ventas de existencia (precio − costo). Verde si la ganancia por hora de impresora llega a tu mínimo de ${formatMXN(MIN_PROFIT_PER_HOUR)}/h.`" /></h2>
+        <h2 class="flex items-center gap-1 text-sm font-medium text-line mb-4">Ganancia real por mes <InfoTooltip :text="`Pedidos entregados en cada mes (cobrado − IVA − costo) más ventas de existencia (precio − costo). Verde si la ganancia por hora de impresora llega a tu mínimo de ${formatMXN(minimums.profitPerHour)}/h.`" /></h2>
         <div class="space-y-2">
           <div v-for="item in data.profit_by_month" :key="item.month" class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-sm">
             <span class="text-line w-16 shrink-0">{{ formatMonth(item.month) }}</span>
             <span class="text-line/70 text-xs">{{ item.orders }} pedido{{ item.orders === 1 ? '' : 's' }}<span v-if="item.stock_sales"> · {{ item.stock_sales }} venta{{ item.stock_sales === 1 ? '' : 's' }} de existencia</span> · {{ Number(item.print_hours) }} h</span>
             <span class="ml-auto flex flex-col sm:flex-row sm:items-baseline sm:gap-6 text-right">
               <span class="font-medium text-fg">{{ formatMXN(item.profit) }}</span>
-              <span :class="['text-xs sm:w-24', item.profit_per_hour !== null && Number(item.profit_per_hour) >= MIN_PROFIT_PER_HOUR ? 'text-success' : 'text-danger']">
+              <span :class="['text-xs sm:w-24', item.profit_per_hour !== null && Number(item.profit_per_hour) >= minimums.profitPerHour ? 'text-success' : 'text-danger']">
                 {{ item.profit_per_hour !== null ? `${formatMXN(item.profit_per_hour)}/h` : '—' }}
               </span>
             </span>
@@ -171,7 +171,7 @@
 </template>
 
 <script setup lang="ts">
-import { MIN_PROFIT_PER_HOUR } from '@/utils/pricingRules'
+import { minimums } from '@/utils/pricingRules'
 import InfoTooltip from '@/components/ui/InfoTooltip.vue'
 import { ref, onMounted, computed } from 'vue'
 import { RouterLink } from 'vue-router'
@@ -221,14 +221,14 @@ const metrics = computed(() => {
     { help: 'Pagos registrados que falta confirmar (revisa el comprobante en Pagos).', label: 'Pagos pendientes', value: d.pending_payments, icon: IconCreditCard, color: 'bg-pink-400', to: '/admin/payments' },
     { help: 'Pagos confirmados de pedidos este mes, más las ventas de piezas en existencia del catálogo. No cuenta pedidos eliminados.', label: 'Ingresos del mes', value: formatMXN(d.monthly_revenue), icon: IconCurrencyDollar, color: 'bg-green-400', to: null },
     {
-      help: `Pedidos entregados este mes: lo cobrado menos IVA y menos el costo (material, luz, mano de obra, acabado, empaque, riesgo, desgaste de la impresora y envío). Ya descuenta los descuentos. También suma las ventas de piezas en existencia (precio − costo). Abajo, la ganancia entre horas de impresión contra tu mínimo de ${formatMXN(MIN_PROFIT_PER_HOUR)}/h.`,
+      help: `Pedidos entregados este mes: lo cobrado menos IVA y menos el costo (material, luz, mano de obra, acabado, empaque, riesgo, desgaste de la impresora y envío). Ya descuenta los descuentos. También suma las ventas de piezas en existencia (precio − costo). Abajo, la ganancia entre horas de impresión contra tu mínimo de ${formatMXN(minimums.profitPerHour)}/h.`,
       label: 'Ganancia real del mes',
       value: formatMXN(d.monthly_profit),
       icon: IconCurrencyDollar,
       color: 'bg-emerald-400',
       to: null,
       sub: d.monthly_profit_per_hour !== null ? `${formatMXN(d.monthly_profit_per_hour)} por hora de impresora` : 'Sin pedidos entregados este mes',
-      subColor: d.monthly_profit_per_hour !== null ? (Number(d.monthly_profit_per_hour) >= MIN_PROFIT_PER_HOUR ? 'text-success' : 'text-danger') : undefined,
+      subColor: d.monthly_profit_per_hour !== null ? (Number(d.monthly_profit_per_hour) >= minimums.profitPerHour ? 'text-success' : 'text-danger') : undefined,
     },
     {
       help: 'Pedidos creados este mes, comparados con el mes anterior.',

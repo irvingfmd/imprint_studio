@@ -29,7 +29,13 @@ class BusinessConfigSerializer(serializers.ModelSerializer):
             "deposit_deadline_hours",
             "balance_deadline_days",
             "whatsapp_number",
+            "min_profit_per_hour",
+            "min_order_amount",
         ]
+        extra_kwargs = {
+            "min_profit_per_hour": {"min_value": Decimal("0")},
+            "min_order_amount": {"min_value": Decimal("0")},
+        }
 
     def validate_whatsapp_number(self, value: str) -> str:
         """Acepta espacios, guiones o +52; guarda solo los 10 dígitos."""

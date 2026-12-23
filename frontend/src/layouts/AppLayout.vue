@@ -158,6 +158,8 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, watch, h } from 'vue'
+import { getBusinessConfig } from '@/modules/admin/services/adminService'
+import { setMinimums } from '@/utils/pricingRules'
 import { useRoute, RouterLink } from 'vue-router'
 import { useAuthStore } from '@/stores/authStore'
 import { getMe } from '@/modules/auth/services/authService'
@@ -226,6 +228,8 @@ onMounted(async () => {
     // Sin usuario el sidebar muestra "..."; el resto de la app sigue funcionando.
   }
   checkSubscription()
+  // Si falla, los avisos usan los mínimos de la regla (30/h y $100).
+  getBusinessConfig().then(setMinimums).catch(() => {})
 })
 
 // --- Componentes inline del sidebar ---

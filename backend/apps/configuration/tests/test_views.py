@@ -82,3 +82,18 @@ class TestAdminLaborTaskTypeDetailView:
     def test_inexistente_devuelve_404(self, admin_client):
         resp = admin_client.get(admin_detail_url(uuid.uuid4()))
         assert resp.status_code == 404
+
+
+@pytest.mark.django_db
+def test_minimos_de_rentabilidad_editables(admin_client) -> None:
+    from apps.quotes.tests.test_views import _make_config
+
+    _make_config()
+    url = "/api/v1/admin/business-config/"
+    data = admin_client.get(url).data["data"]
+    assert data["min_profit_per_hour"] == "30.00" and data["min_order_amount"] == "100.00"
+    data.update(min_profit_per_hour="45", min_order_amount="150")
+    assert admin_client.put(url, data, format="json").status_code == 200
+    assert admin_client.get(url).data["data"]["min_order_amount"] == "150.00"
+    data["min_order_amount"] = "-1"
+    assert admin_client.put(url, data, format="json").status_code == 400

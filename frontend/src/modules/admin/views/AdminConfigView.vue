@@ -89,6 +89,8 @@
             <AppInput v-model="config.urgent_multiplier" label="Multiplicador urgente" tooltip="Por cuánto se multiplica el costo cuando la prioridad es Urgente (2 a 3 días hábiles). Ej: 1.30 = 30% más." type="number" />
             <AppInput v-model="config.express_multiplier" label="Multiplicador express" tooltip="Por cuánto se multiplica el costo cuando la prioridad es Express (1 a 2 días hábiles). Ej: 1.50 = 50% más." type="number" />
             <AppInput v-model="config.tax_percentage" label="IVA (%)" tooltip="Impuesto que se suma al precio antes del total. Ponlo en 0 si no facturas con IVA." type="number" />
+            <AppInput v-model="config.min_profit_per_hour" label="Ganancia mínima por hora ($)" tooltip="Ganancia que debe dejar cada hora de impresora. Si una cotización no llega, se marca en rojo (solo avisa, no bloquea). También se usa en el dashboard y en Rentabilidad." type="number" />
+            <AppInput v-model="config.min_order_amount" label="Pedido mínimo ($)" tooltip="Monto mínimo por encargo. Si una cotización queda abajo, se muestra un aviso (no bloquea). No aplica a piezas ya impresas." type="number" />
           </div>
           <p class="text-xs text-line/70 mt-2">Los márgenes por tipo de cliente (Público, Amigos, Mayoreo…) se editan abajo, en "Tipos de cliente". El IVA se aplica sobre el precio antes de impuestos; ponlo en 0 si no aplica en tu régimen fiscal.</p>
         </AppCard>
@@ -269,6 +271,7 @@ import {
 import type { CfeRateLookup, ClientTier } from '../services/adminService'
 import { listClientTiers, createClientTier, updateClientTier, deleteClientTier } from '../services/adminService'
 import { formatDate, trimDecimal } from '@/utils/formatters'
+import { setMinimums } from '@/utils/pricingRules'
 import { extractErrorMessage } from '@/utils/errors'
 import type { BusinessConfig, PaymentInstructions } from '@/types'
 
@@ -388,9 +391,11 @@ const CONFIG_DECIMAL_FIELDS = [
   'profit_margin_percentage',
   'urgent_multiplier', 'express_multiplier',
   'full_payment_discount_percentage', 'tax_percentage',
+  'min_profit_per_hour', 'min_order_amount',
 ] as const
 
 function trimConfigDecimals(cfg: BusinessConfig): BusinessConfig {
+  setMinimums(cfg)
   for (const field of CONFIG_DECIMAL_FIELDS) {
     cfg[field] = trimDecimal(cfg[field])
   }
