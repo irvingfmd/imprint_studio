@@ -228,7 +228,7 @@ class AdminCustomerPaymentHistoryView(APIView):
     def get(self, request: Request, user_id) -> Response:
         from decimal import Decimal
 
-        from django.db.models import Avg, Count, Sum
+        from django.db.models import Count, Max, Sum
 
         from apps.payments.models import Payment, PaymentStatus
 
@@ -251,8 +251,12 @@ class AdminCustomerPaymentHistoryView(APIView):
         agg = payments.aggregate(
             total_paid=Sum("amount"),
             total_orders=Count("order_id", distinct=True),
-            average_ticket=Avg("amount"),
+            last_payment_at=Max("created_at"),
         )
+        # Ticket promedio por pedido (no por pago: anticipo + saldo son 2 pagos del mismo pedido).
+        total_paid = Decimal(agg["total_paid"] or 0).quantize(Decimal("0.01"))
+        orders = agg["total_orders"] or 0
+        average_ticket = (total_paid / orders).quantize(Decimal("0.01")) if orders else Decimal("0.00")
 
         from apps.payments.serializers import PaymentSerializer
 
@@ -260,9 +264,10 @@ class AdminCustomerPaymentHistoryView(APIView):
 
         return success_response(
             data={
-                "total_paid": str(agg["total_paid"] or Decimal("0.00")),
-                "total_orders": agg["total_orders"] or 0,
-                "average_ticket": str((agg["average_ticket"] or Decimal("0.00")).quantize(Decimal("0.01"))),
+                "total_paid": str(total_paid),
+                "total_orders": orders,
+                "average_ticket": str(average_ticket),
+                "last_payment_at": agg["last_payment_at"].isoformat() if agg["last_payment_at"] else None,
                 "payments": serializer.data,
             },
             message="Customer payment history retrieved",

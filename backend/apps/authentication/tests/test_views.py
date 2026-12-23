@@ -466,3 +466,22 @@ class TestAdminCustomerPaymentHistoryView:
         assert resp.status_code == 200
         assert Decimal(resp.data["data"]["total_paid"]) == Decimal("100.00")
         assert resp.data["data"]["total_orders"] == 1
+
+
+@pytest.mark.django_db
+def test_ticket_promedio_es_por_pedido_no_por_pago(admin_client, customer) -> None:
+    from decimal import Decimal
+
+    from apps.orders.models import Order, OrderStatus, RequestType
+    from apps.payments.models import Payment
+
+    order = Order.objects.create(
+        customer=customer, request_type=RequestType.REFERENCE, title="Pedido", description="Test",
+        quantity=1, priority="NORMAL", status=OrderStatus.RECEIVED,
+    )
+    for kind in ("DEPOSIT", "BALANCE"):  # anticipo + saldo del mismo pedido
+        Payment.objects.create(order=order, amount=Decimal("150.00"), payment_type=kind, payment_method="CASH", payment_status="CONFIRMED")
+    data = admin_client.get(admin_user_payments_url(customer.id)).data["data"]
+    assert data["total_paid"] == "300.00" and data["total_orders"] == 1
+    assert data["average_ticket"] == "300.00"
+    assert data["last_payment_at"] is not None

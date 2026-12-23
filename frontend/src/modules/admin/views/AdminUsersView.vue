@@ -123,6 +123,17 @@
               Reactivar
             </AppButton>
 
+            <AppButton
+              v-if="user.role === 'CUSTOMER'"
+              size="sm"
+              variant="ghost"
+              :aria-expanded="openHistory === user.id"
+              :aria-controls="`history-${user.id}`"
+              @click="toggleHistory(user.id)"
+            >
+              {{ openHistory === user.id ? 'Ocultar historial' : 'Historial' }}
+            </AppButton>
+
             <div v-if="!user.is_deleted" class="flex gap-1.5">
               <AppButton
                 v-if="user.role === 'CUSTOMER'"
@@ -151,6 +162,17 @@
               </AppButton>
             </div>
           </div>
+        </div>
+        <div v-if="openHistory === user.id" :id="`history-${user.id}`" class="mt-3 pt-3 border-t border-line/10 text-sm">
+          <p v-if="historyLoading" class="text-line/70">Cargando…</p>
+          <p v-else-if="historyError" class="text-danger">{{ historyError }}</p>
+          <p v-else-if="history && history.total_orders === 0" class="text-line/70">Todavía no tiene pagos confirmados.</p>
+          <dl v-else-if="history" class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div><dt class="text-xs text-line/70">Pedidos pagados</dt><dd class="text-fg font-medium">{{ history.total_orders }}</dd></div>
+            <div><dt class="text-xs text-line/70">Total pagado</dt><dd class="text-fg font-medium">{{ formatMXN(history.total_paid) }}</dd></div>
+            <div><dt class="text-xs text-line/70">Ticket promedio</dt><dd class="text-fg font-medium">{{ formatMXN(history.average_ticket) }}</dd></div>
+            <div><dt class="text-xs text-line/70">Último pago</dt><dd class="text-fg font-medium">{{ history.last_payment_at ? new Date(history.last_payment_at).toLocaleDateString('es-MX', { day: 'numeric', month: 'short', year: 'numeric' }) : '—' }}</dd></div>
+          </dl>
         </div>
       </AppCard>
     </div>
@@ -255,7 +277,33 @@ import AppButton from '@/components/ui/AppButton.vue'
 import AppInput from '@/components/ui/AppInput.vue'
 import AppAlert from '@/components/ui/AppAlert.vue'
 import { IconUsers } from '@/components/ui/icons'
-import { listAdminUsers, updateUserRole, createAdminUser, deleteAdminUser, bulkDeleteUsersAdmin, reactivateUser } from '../services/adminService'
+import { listAdminUsers, updateUserRole, createAdminUser, deleteAdminUser, bulkDeleteUsersAdmin, reactivateUser, getCustomerHistory, type CustomerHistory } from '../services/adminService'
+import { formatMXN } from '@/utils/formatters'
+
+// --- Historial del cliente (uno abierto a la vez) ---
+const openHistory = ref<string | null>(null)
+const history = ref<CustomerHistory | null>(null)
+const historyLoading = ref(false)
+const historyError = ref('')
+
+async function toggleHistory(userId: string): Promise<void> {
+  if (openHistory.value === userId) {
+    openHistory.value = null
+    return
+  }
+  openHistory.value = userId
+  history.value = null
+  historyError.value = ''
+  historyLoading.value = true
+  try {
+    const result = await getCustomerHistory(userId)
+    if (openHistory.value === userId) history.value = result
+  } catch (err) {
+    if (openHistory.value === userId) historyError.value = extractErrorMessage(err, 'No se pudo cargar el historial')
+  } finally {
+    if (openHistory.value === userId) historyLoading.value = false
+  }
+}
 import { useAuthStore } from '@/stores/authStore'
 import { useToast } from '@/composables/useToast'
 import { extractErrorMessage } from '@/utils/errors'

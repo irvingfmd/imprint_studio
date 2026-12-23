@@ -289,6 +289,18 @@ export async function listAdminUsers(params?: { page?: number; page_size?: numbe
   return data.data
 }
 
+export interface CustomerHistory {
+  total_paid: string
+  total_orders: number
+  average_ticket: string
+  last_payment_at: string | null
+}
+
+export async function getCustomerHistory(userId: string): Promise<CustomerHistory> {
+  const { data } = await api.get(`/admin/users/${userId}/payments/`)
+  return data.data
+}
+
 export async function updateUserRole(userId: string, role: 'CUSTOMER' | 'ADMIN'): Promise<AdminUser> {
   const { data } = await api.put(`/admin/users/${userId}/role/`, { role })
   return data.data
