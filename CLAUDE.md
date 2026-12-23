@@ -2229,6 +2229,22 @@ ganancia real del dashboard (precio − costo, sin restar IVA).
 
 
 
+### Seguimiento, cobranza, gastos y mínimos editables ✅ (completo — 2026-12-23)
+
+- Dashboard: "Entregas en riesgo" (`late_orders`: fecha estimada vencida o a ≤2 días y sin terminar;
+  `FULLY_PAID` solo cuenta si nunca pasó por READY), "Saldos por cobrar" (`balances_due`: READY/
+  PENDING_BALANCE/DELIVERED con total aceptado > pagos confirmados, botón de recordatorio por WhatsApp) y
+  "Cotizaciones sin respuesta" (`unanswered_quotes`: PENDING con 2+ días, botón de seguimiento).
+- Rentabilidad por impresora usa la ganancia real (pedidos entregados: cobrado − IVA − costo) y muestra
+  ganancia por hora. Las ventas de existencia no entran (no guardan impresora).
+- `BusinessConfig.min_profit_per_hour` (30) y `min_order_amount` (100), migración `configuration/0010`;
+  el frontend los lee en `pricingRules.minimums` (carga en `AppLayout`, se actualiza al guardar Configuración).
+- Usuarios → "Historial" por cliente (`GET /admin/users/{id}/payments/`); el ticket promedio ahora es por
+  pedido (antes por pago) y se agregó `last_payment_at`.
+- Gastos (`Expense` en `catalog`, migración `0006`; `/admin/expenses`, menú junto a Rentabilidad):
+  `GET/POST /admin/catalog/expenses/`, `DELETE /admin/catalog/expenses/{id}/`. Resumen de 6 meses:
+  filamento comprado contra `material_cost` de cotizaciones de pedidos entregados.
+
 ### Tipos de cliente editables ✅ (completo — 2026-12-04)
 
 Los 3 márgenes fijos (Público/Conocidos/Mayoreo en `BusinessConfig`) pasan a un catálogo
