@@ -502,3 +502,30 @@ class TestDashboardUnansweredQuotes:
         rows = admin_client.get(DASHBOARD_URL).data["data"]["unanswered_quotes"]
         assert [r["order_id"] for r in rows] == [str(old.pk)]
         assert rows[0]["total_price"] == "150.00"
+
+
+@pytest.mark.django_db
+class TestDashboardLateOrders:
+    def test_solo_pedidos_sin_terminar_con_fecha_cercana_o_vencida(self, admin_client, customer, admin_user):
+        from django.utils import timezone
+
+        from apps.production.models import ProductionHistory
+
+        today = timezone.localdate()
+
+        def make(status, days):
+            order = _make_order_via_service(customer)
+            Order.objects.filter(pk=order.pk).update(status=status, estimated_delivery_date=today + timezone.timedelta(days=days))
+            return order
+
+        late = make(OrderStatus.PRINTING, -1)
+        soon = make(OrderStatus.DEPOSIT_PAID, 2)
+        make(OrderStatus.PRINTING, 5)  # lejos
+        make(OrderStatus.READY, -3)  # ya está listo
+        done_paid = make(OrderStatus.FULLY_PAID, -1)  # pagó al recoger, ya pasó por READY
+        ProductionHistory.objects.create(order=done_paid, new_status=OrderStatus.READY, changed_by=admin_user)
+        prepaid = make(OrderStatus.FULLY_PAID, 0)  # pagó completo antes de imprimir
+
+        rows = admin_client.get(DASHBOARD_URL).data["data"]["late_orders"]
+        assert [r["order_id"] for r in rows] == [str(late.pk), str(prepaid.pk), str(soon.pk)]
+        assert rows[0]["days_left"] == -1

@@ -440,8 +440,42 @@ class AdminDashboardView(APIView):
             .order_by("created_at")
         ]
 
+        # --- Entregas en riesgo: fecha estimada vencida o a 2 días o menos, y aún sin terminar ---
+        # FULLY_PAID es ambiguo (pago completo antes de imprimir o después de "Listo"): solo
+        # cuenta si nunca pasó por READY.
+        from apps.production.models import ProductionHistory
+
+        today = timezone.localdate()
+        late_orders = [
+            {
+                "order_id": str(o.id),
+                "order_title": o.title,
+                "customer_first_name": o.customer.first_name,
+                "status": o.status,
+                "estimated_delivery_date": o.estimated_delivery_date.isoformat(),
+                "days_left": (o.estimated_delivery_date - today).days,
+            }
+            for o in Order.objects.filter(
+                is_deleted=False,
+                estimated_delivery_date__lte=today + timezone.timedelta(days=2),
+                status__in=[
+                    OrderStatus.DEPOSIT_PAID,
+                    OrderStatus.PRINTING,
+                    OrderStatus.POST_PROCESSING,
+                    OrderStatus.FULLY_PAID,
+                ],
+            )
+            .exclude(
+                status=OrderStatus.FULLY_PAID,
+                id__in=ProductionHistory.objects.filter(new_status=OrderStatus.READY).values("order_id"),
+            )
+            .select_related("customer")
+            .order_by("estimated_delivery_date")
+        ]
+
         return success_response(
             data={
+                "late_orders": late_orders,
                 "unanswered_quotes": unanswered_quotes,
                 "monthly_profit": this_month_profit["profit"] if this_month_profit else "0.00",
                 "monthly_profit_per_hour": this_month_profit["profit_per_hour"] if this_month_profit else None,

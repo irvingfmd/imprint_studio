@@ -283,6 +283,14 @@ export interface DashboardMetrics {
   request_type_counts: { request_type: string; count: number }[]
   priority_counts: { priority: string; count: number }[]
   materials_out_of_stock: { id: string; name: string; material_type: string }[]
+  late_orders: {
+    order_id: string
+    order_title: string
+    customer_first_name: string
+    status: string
+    estimated_delivery_date: string
+    days_left: number
+  }[]
   unanswered_quotes: {
     order_id: string
     order_title: string

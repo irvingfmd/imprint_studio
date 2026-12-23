@@ -39,6 +39,24 @@
         </span>
       </RouterLink>
 
+      <!-- Entregas en riesgo -->
+      <section v-if="data.late_orders.length > 0" class="mb-4 bg-surface border border-danger/40 rounded-xl p-4" aria-labelledby="late-title">
+        <h2 id="late-title" class="flex items-center gap-1 text-sm font-semibold text-fg mb-3">
+          <IconExclamationTriangle class="w-4 h-4 text-danger" /> Entregas en riesgo ({{ data.late_orders.length }})
+          <InfoTooltip text="Pedidos que aún no están listos y cuya fecha de entrega estimada ya pasó o llega en 2 días o menos. Avísale al cliente antes de que pregunte, o dale prioridad en la impresora." />
+        </h2>
+        <ul class="divide-y divide-line/10">
+          <li v-for="o in data.late_orders" :key="o.order_id">
+            <RouterLink :to="`/admin/orders/${o.order_id}`" class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2 text-sm hover:text-brand/80">
+              <span class="text-fg">{{ o.customer_first_name }} — {{ o.order_title }}</span>
+              <span class="text-xs" :class="o.days_left < 0 ? 'text-danger' : 'text-warning'">
+                {{ ORDER_STATUS_LABELS[o.status] ?? o.status }} · {{ lateText(o.days_left) }}
+              </span>
+            </RouterLink>
+          </li>
+        </ul>
+      </section>
+
       <!-- Cotizaciones sin respuesta -->
       <section v-if="data.unanswered_quotes.length > 0" class="mb-4 bg-surface border border-line/20 rounded-xl p-4" aria-labelledby="unanswered-title">
         <h2 id="unanswered-title" class="text-sm font-semibold text-fg mb-3">
@@ -180,8 +198,14 @@ import AppAlert from '@/components/ui/AppAlert.vue'
 import { IconClipboardList, IconChatBubble, IconPrinter, IconCheckCircle, IconCreditCard, IconCurrencyDollar, IconPackage, IconXCircle, IconExclamationTriangle } from '@/components/ui/icons'
 import { getDashboard } from '../services/adminService'
 import { openWhatsAppWeb } from '@/utils/whatsapp'
-import { formatMXN, REQUEST_TYPE_LABELS, PRIORITY_LABELS } from '@/utils/formatters'
+import { formatMXN, REQUEST_TYPE_LABELS, PRIORITY_LABELS, ORDER_STATUS_LABELS } from '@/utils/formatters'
 import type { DashboardMetrics } from '@/types'
+
+function lateText(days: number): string {
+  if (days < 0) return `atrasado ${-days} ${-days === 1 ? 'día' : 'días'}`
+  if (days === 0) return 'se entrega hoy'
+  return `se entrega en ${days} ${days === 1 ? 'día' : 'días'}`
+}
 
 type UnansweredQuote = DashboardMetrics['unanswered_quotes'][number]
 
